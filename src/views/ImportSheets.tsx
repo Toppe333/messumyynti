@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Sheet, useToast } from '../components/ui';
 import { countsOf, currentCounts, exportAll, importAll, type Backup, type Counts } from '../lib/backup';
-import { applyCsvImport, FIELD_LABELS, planCsvImport, type DuplicateAction, type FieldChange, type ImportPlan, type PlanRow } from '../lib/csv';
+import { applyCsvImport, FIELD_LABELS, planCollections, planCsvImport, type DuplicateAction, type FieldChange, type ImportPlan, type PlanRow } from '../lib/csv';
 import { dateStamp, saveFile } from '../lib/files';
 import { formatEuro } from '../lib/money';
 import { setMeta } from '../lib/ops';
-import type { Card } from '../lib/types';
+import type { Card, Collection } from '../lib/types';
 
 function fmtValue(field: FieldChange['field'], v: unknown): string {
   if (field === 'priceCents' || field === 'floorCents') return v === null ? '–' : formatEuro(v as number);
@@ -22,7 +22,8 @@ function describe(f: PlanRow['fields']): string {
 
 // ---------- CSV-tuonti (tiedosto tai liitetty teksti) ----------
 
-export function CsvImportSheet(props: { cards: Card[]; initialText?: string; onClose: () => void }) {
+export function CsvImportSheet(props: { cards: Card[]; collections: Collection[]; initialText?: string; onClose: () => void }) {
+  const collectionNames = new Set(props.collections.map((c) => c.name.trim().toLocaleLowerCase('fi')));
   const [text, setText] = useState(props.initialText ?? '');
   const [plan, setPlan] = useState<ImportPlan | null>(() => (props.initialText ? planCsvImport(props.initialText, props.cards) : null));
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
@@ -41,6 +42,7 @@ export function CsvImportSheet(props: { cards: Card[]; initialText?: string; onC
     if (!plan) return 0;
     return plan.rows.filter((r) => {
       if (excluded.has(r.line)) return false;
+      if (r.collection && r.kind !== 'error') return true;
       if (r.kind === 'new' || r.kind === 'update') return true;
       if (r.kind === 'duplicate') return (dupActions.get(r.line) ?? 'skip') !== 'skip';
       return false;
@@ -88,7 +90,13 @@ export function CsvImportSheet(props: { cards: Card[]; initialText?: string; onC
             disabled={importable === 0 || plan.headerErrors.length > 0}
             onClick={async () => {
               const r = await applyCsvImport(plan, { excluded, duplicateActions: dupActions });
-              const parts = [r.added && `${r.added} lisätty`, r.updated && `${r.updated} päivitetty`, r.increased && `${r.increased} määrää kasvatettu`].filter(Boolean);
+              const parts = [
+                r.added && `${r.added} lisätty`,
+                r.updated && `${r.updated} päivitetty`,
+                r.increased && `${r.increased} määrää kasvatettu`,
+                r.collectionsCreated && `${r.collectionsCreated} kokoelma luotu`,
+                r.collectionsUpdated && `${r.collectionsUpdated} kokoelma täydennetty`,
+              ].filter(Boolean);
               toast(`Tuonti valmis: ${parts.join(', ') || 'ei muutoksia'}`);
               props.onClose();
             }}
@@ -114,6 +122,11 @@ export function CsvImportSheet(props: { cards: Card[]; initialText?: string; onC
             {c.unchanged > 0 && <span className="chip">{c.unchanged} ennallaan</span>}
           </div>
           {plan.unknownColumns.length > 0 && <p className="muted small">Ohitetut sarakkeet: {plan.unknownColumns.join(', ')}</p>}
+          {planCollections(plan, excluded).map((k) => (
+            <p key={k.name} className="match-box">
+              Kokoelma <strong>{k.name}</strong>: {k.rows} korttia, {k.pieces} kpl. {collectionNames.has(k.name.toLocaleLowerCase('fi')) ? 'Täydennetään olemassa olevaa kokoelmaa.' : 'Luodaan uusi kokoelma.'}
+            </p>
+          ))}
 
           {c.error > 0 && (
             <section className="imp-section">

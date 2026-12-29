@@ -10,7 +10,8 @@ import { CONDITIONS, type Card, type Condition } from './types';
  *  - Rivi ilman id:tä (tai tuntemattomalla id:llä) lisätään uutena; silloin nimi, kunto ja hinta ovat pakollisia.
  */
 export const CSV_COLUMNS = ['id', 'nimi', 'setti', 'numero', 'kieli', 'kunto', 'hinta', 'alaraja', 'kpl', 'muistiinpano'] as const;
-type Column = (typeof CSV_COLUMNS)[number];
+/** Vain tuonnissa: rivit, joilla on sama kokoelman nimi, kootaan nimetyksi kokoelmaksi. */
+type Column = (typeof CSV_COLUMNS)[number] | 'kokoelma';
 
 const ALIASES: Record<string, Column> = {
   id: 'id',
@@ -38,6 +39,8 @@ const ALIASES: Record<string, Column> = {
   quantity: 'kpl',
   muistiinpano: 'muistiinpano',
   note: 'muistiinpano',
+  kokoelma: 'kokoelma',
+  collection: 'kokoelma',
 };
 
 // ---------- Vienti ----------
@@ -114,7 +117,7 @@ export const FIELD_LABELS: Record<FieldName, string> = {
   note: 'muistiinpano',
 };
 
-const COLUMN_TO_FIELD: Record<Exclude<Column, 'id'>, FieldName> = {
+const COLUMN_TO_FIELD: Record<Exclude<Column, 'id' | 'kokoelma'>, FieldName> = {
   nimi: 'name',
   setti: 'set',
   numero: 'number',
@@ -143,6 +146,10 @@ export interface PlanRow {
   fields?: Partial<CardFields>;
   existing?: Card;
   changes?: FieldChange[];
+  /** Kokoelma, johon rivin kortti liitetään (sarake "kokoelma"). */
+  collection?: string;
+  /** Kokoelmaan tuleva määrä: rivin kpl, tai kortin nykyinen määrä jos kpl puuttuu. */
+  collectionQty?: number;
   errors: string[];
 }
 
@@ -154,16 +161,20 @@ export interface ImportPlan {
   counts: Record<PlanKind, number>;
 }
 
-function parseRowFields(cols: (Column | null)[], cells: string[]): { id: string; fields: Partial<CardFields>; errors: string[] } {
+function parseRowFields(cols: (Column | null)[], cells: string[]): { id: string; collection: string; fields: Partial<CardFields>; errors: string[] } {
   const fields: Partial<CardFields> = {};
   const errors: string[] = [];
   let id = '';
+  let collection = '';
   cols.forEach((col, i) => {
     if (!col) return;
     const raw = (cells[i] ?? '').trim();
     switch (col) {
       case 'id':
         id = raw;
+        break;
+      case 'kokoelma':
+        collection = raw;
         break;
       case 'nimi':
       case 'setti':
@@ -204,7 +215,7 @@ function parseRowFields(cols: (Column | null)[], cells: string[]): { id: string;
       }
     }
   });
-  return { id, fields, errors };
+  return { id, collection, fields, errors };
 }
 
 export function planCsvImport(text: string, existingCards: Card[]): ImportPlan {
@@ -239,8 +250,9 @@ export function planCsvImport(text: string, existingCards: Card[]): ImportPlan {
 
   table.slice(1).forEach((cells, idx) => {
     const line = idx + 2;
-    const { id, fields, errors } = parseRowFields(cols, cells);
+    const { id, collection, fields, errors } = parseRowFields(cols, cells);
     const existing = id ? byId.get(id) : undefined;
+    const col = collection ? { collection } : {};
     if (existing) {
       if (fields.name !== undefined && fields.name === '') errors.push('Nimi ei voi olla tyhjä.');
       if (errors.length) {
@@ -251,7 +263,7 @@ export function planCsvImport(text: string, existingCards: Card[]): ImportPlan {
       for (const key of Object.keys(fields) as FieldName[]) {
         if (fields[key] !== existing[key]) changes.push({ field: key, from: existing[key], to: fields[key]! });
       }
-      plan.rows.push({ line, kind: changes.length ? 'update' : 'unchanged', id, fields, existing, changes, errors });
+      plan.rows.push({ line, kind: changes.length ? 'update' : 'unchanged', id, fields, existing, changes, errors, ...col, collectionQty: fields.quantity ?? existing.quantity });
       return;
     }
     if (!fields.name) errors.push('Nimi puuttuu.');
@@ -273,10 +285,23 @@ export function planCsvImport(text: string, existingCards: Card[]): ImportPlan {
       note: fields.note ?? '',
     };
     const dup = byKey.get(cardKey(full));
-    plan.rows.push({ line, kind: dup ? 'duplicate' : 'new', id: id || newId(), fields: full, existing: dup, errors });
+    plan.rows.push({ line, kind: dup ? 'duplicate' : 'new', id: id || newId(), fields: full, existing: dup, errors, ...col, collectionQty: full.quantity });
   });
   for (const r of plan.rows) counts[r.kind]++;
   return plan;
+}
+
+/** Kokoelmat, jotka tuonti luo tai joita se täydentää: nimi → rivien määrä. */
+export function planCollections(plan: ImportPlan, excluded?: Set<number>): { name: string; rows: number; pieces: number }[] {
+  const m = new Map<string, { name: string; rows: number; pieces: number }>();
+  for (const r of plan.rows) {
+    if (!r.collection || r.kind === 'error' || excluded?.has(r.line)) continue;
+    const e = m.get(r.collection) ?? { name: r.collection, rows: 0, pieces: 0 };
+    e.rows++;
+    e.pieces += r.collectionQty ?? 0;
+    m.set(r.collection, e);
+  }
+  return [...m.values()];
 }
 
 /** Tuplarivin käsittely: lisää uutena, kasvata olemassa olevan määrää, tai ohita. */
@@ -294,15 +319,32 @@ export interface ApplyResult {
   updated: number;
   increased: number;
   skipped: number;
+  /** Uudet kokoelmat ja täydennetyt olemassa olevat kokoelmat. */
+  collectionsCreated: number;
+  collectionsUpdated: number;
 }
 
 export async function applyCsvImport(plan: ImportPlan, opts: ApplyOptions = {}): Promise<ApplyResult> {
-  const res: ApplyResult = { added: 0, updated: 0, increased: 0, skipped: 0 };
+  const res: ApplyResult = { added: 0, updated: 0, increased: 0, skipped: 0, collectionsCreated: 0, collectionsUpdated: 0 };
   const now = Date.now();
-  await db.transaction('rw', db.cards, async () => {
+  await db.transaction('rw', db.cards, db.collections, async () => {
+    // Kokoelman nimi → (kortin id → määrä)
+    const colItems = new Map<string, Map<string, number>>();
+    const join = (row: PlanRow, cardId: string) => {
+      if (!row.collection) return;
+      const items = colItems.get(row.collection) ?? new Map<string, number>();
+      items.set(cardId, (items.get(cardId) ?? 0) + Math.max(1, row.collectionQty ?? 1));
+      colItems.set(row.collection, items);
+    };
+
     for (const row of plan.rows) {
-      if (opts.excluded?.has(row.line) || row.kind === 'error' || row.kind === 'unchanged') {
+      if (opts.excluded?.has(row.line) || row.kind === 'error') {
         res.skipped++;
+        continue;
+      }
+      if (row.kind === 'unchanged' && row.existing) {
+        res.skipped++;
+        join(row, row.existing.id);
         continue;
       }
       if (row.kind === 'update' && row.existing) {
@@ -310,6 +352,7 @@ export async function applyCsvImport(plan: ImportPlan, opts: ApplyOptions = {}):
         for (const ch of row.changes ?? []) (patch as Record<string, unknown>)[ch.field] = ch.to;
         await db.cards.update(row.existing.id, patch);
         res.updated++;
+        join(row, row.existing.id);
         continue;
       }
       const f = row.fields as CardFields;
@@ -317,6 +360,7 @@ export async function applyCsvImport(plan: ImportPlan, opts: ApplyOptions = {}):
         const action = opts.duplicateActions?.get(row.line) ?? 'skip';
         if (action === 'skip') {
           res.skipped++;
+          if (row.existing) join(row, row.existing.id);
           continue;
         }
         if (action === 'increase' && row.existing) {
@@ -324,6 +368,7 @@ export async function applyCsvImport(plan: ImportPlan, opts: ApplyOptions = {}):
           if (cur) {
             await db.cards.update(cur.id, { quantity: cur.quantity + f.quantity, updatedAt: now });
             res.increased++;
+            join(row, cur.id);
             continue;
           }
         }
@@ -332,6 +377,28 @@ export async function applyCsvImport(plan: ImportPlan, opts: ApplyOptions = {}):
       if (await db.cards.get(id)) id = newId();
       await db.cards.add({ ...f, id, createdAt: now, updatedAt: now });
       res.added++;
+      join(row, id);
+    }
+
+    // Kokoelmat: samanniminen olemassa oleva kokoelma täydennetään, muuten luodaan uusi.
+    const existingCols = await db.collections.toArray();
+    for (const [name, items] of colItems) {
+      const found = existingCols.find((c) => c.name.trim().toLocaleLowerCase('fi') === name.toLocaleLowerCase('fi'));
+      if (found) {
+        const merged = new Map(found.items.map((i) => [i.cardId, i.quantity]));
+        for (const [cardId, q] of items) merged.set(cardId, Math.max(merged.get(cardId) ?? 0, q));
+        await db.collections.update(found.id, { items: [...merged].map(([cardId, quantity]) => ({ cardId, quantity })) });
+        res.collectionsUpdated++;
+      } else {
+        await db.collections.add({
+          id: newId(),
+          name,
+          items: [...items].map(([cardId, quantity]) => ({ cardId, quantity })),
+          bundlePriceCents: null,
+          createdAt: now,
+        });
+        res.collectionsCreated++;
+      }
     }
   });
   return res;

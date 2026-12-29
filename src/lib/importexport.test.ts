@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, useFreshDb } from './db';
 import { addCard, getSelection, recordSale, saveCollection, setSelection } from './ops';
-import { applyCsvImport, cardsToCsv, parseCsv, planCsvImport } from './csv';
+import { applyCsvImport, cardsToCsv, parseCsv, planCollections, planCsvImport } from './csv';
 import { countsOf, currentCounts, exportAll, importAll, parseBackup } from './backup';
 import { card } from '../test/fixtures';
 
@@ -111,7 +111,7 @@ describe('CSV-tuonnin suoritus', () => {
       duplicateActions: new Map([[3, 'increase']]), // rivi 4 jää oletukseksi = ohita
       excluded: new Set([6]),
     });
-    expect(res).toEqual({ added: 1, updated: 1, increased: 1, skipped: 2 });
+    expect(res).toEqual({ added: 1, updated: 1, increased: 1, skipped: 2, collectionsCreated: 0, collectionsUpdated: 0 });
     const ditto = (await db.cards.get(d.id))!;
     expect(ditto.priceCents).toBe(4500);
     expect(ditto.quantity).toBe(3);
@@ -122,6 +122,51 @@ describe('CSV-tuonnin suoritus', () => {
     const plan = planCsvImport('nimi;kunto;hinta\nDitto;NM;1', await db.cards.toArray());
     await applyCsvImport(plan, { duplicateActions: new Map([[2, 'add']]) });
     expect(await db.cards.count()).toBe(2);
+  });
+});
+
+describe('CSV-tuonti kokoelmaksi', () => {
+  it('luo kokoelman rivien kappalemäärillä ja kertoo sen esikatselussa', async () => {
+    const text = [
+      'nimi;setti;numero;kunto;hinta;kpl;kokoelma',
+      'Ditto (Pikachu);Delta Species;63;NM;20;2;Ditto',
+      'Ditto (Charmander);Delta Species;61;NM;15;4;Ditto',
+      'Mew;Promo;8;NM;5;1;',
+    ].join('\n');
+    const plan = planCsvImport(text, []);
+    expect(planCollections(plan)).toEqual([{ name: 'Ditto', rows: 2, pieces: 6 }]);
+    const res = await applyCsvImport(plan);
+    expect(res.collectionsCreated).toBe(1);
+    const cols = await db.collections.toArray();
+    expect(cols).toHaveLength(1);
+    expect(cols[0].name).toBe('Ditto');
+    const cards = await db.cards.toArray();
+    const byName = new Map(cards.map((c) => [c.name, c.id]));
+    expect(cols[0].items).toEqual(
+      expect.arrayContaining([
+        { cardId: byName.get('Ditto (Pikachu)'), quantity: 2 },
+        { cardId: byName.get('Ditto (Charmander)'), quantity: 4 },
+      ]),
+    );
+    expect(cols[0].items).toHaveLength(2);
+  });
+  it('täydentää samannimisen kokoelman ja ohitettu tupla liittyy olemassa olevana korttina', async () => {
+    const a = await addCard({ name: 'Ditto', set: 'Delta Species', number: '35', language: 'EN', condition: 'NM', priceCents: 5000, floorCents: null, quantity: 1, note: '' });
+    const b = await addCard({ name: 'Mew', set: 'Promo', number: '8', language: 'EN', condition: 'NM', priceCents: 500, floorCents: null, quantity: 1, note: '' });
+    await saveCollection('ditto', { [b.id]: 1 }, 9000);
+    const plan = planCsvImport('nimi;setti;numero;kieli;kunto;hinta;kpl;kokoelma\nDitto;Delta Species;35;EN;NM;50;1;Ditto', await db.cards.toArray());
+    expect(plan.rows[0].kind).toBe('duplicate');
+    const res = await applyCsvImport(plan);
+    expect(res).toMatchObject({ skipped: 1, collectionsUpdated: 1, collectionsCreated: 0 });
+    const col = (await db.collections.toArray())[0];
+    expect(col.bundlePriceCents).toBe(9000);
+    expect(col.items).toEqual(expect.arrayContaining([{ cardId: a.id, quantity: 1 }, { cardId: b.id, quantity: 1 }]));
+  });
+  it('pois jätetty tai virheellinen rivi ei tule kokoelmaan', async () => {
+    const plan = planCsvImport('nimi;kunto;hinta;kokoelma\nA;NM;1;K\nB;XX;1;K\nC;NM;1;K', []);
+    await applyCsvImport(plan, { excluded: new Set([4]) });
+    const col = (await db.collections.toArray())[0];
+    expect(col.items).toHaveLength(1);
   });
 });
 

@@ -5,7 +5,7 @@ Ei backendiä, ei kirjautumista, ei analytiikkaa. Data vain laitteen IndexedDB:s
 
 ## Tila (29.12.2026)
 
-Versio 0.1.0 on toiminnallisesti valmis, mutta sitä ei ole julkaistu.
+Versio 0.1.0 on julkaistu osoitteessa https://toppe333.github.io/messumyynti/ (repo Toppe333/messumyynti, julkinen). Julkaisu tapahtuu GitHub Actionsilla jokaisella main-haaran pushilla, ja testit ajetaan ensin.
 
 | Vaihe | Tila |
 |---|---|
@@ -15,7 +15,8 @@ Versio 0.1.0 on toiminnallisesti valmis, mutta sitä ei ole julkaistu.
 | Myynti, peruminen, historia, päivän summa | ✅ |
 | JSON-varmuuskopio, CSV-vienti/tuonti, CSV:n liittäminen | ✅ |
 | PWA: manifest, kuvakkeet, service worker, offline | ✅ |
-| Julkaisu | ⏳ odottaa lupaa |
+| Julkaisu (GitHub Pages) | ✅ 29.12.2026 |
+| CSV-tuonnin kokoelma-sarake | ✅ paikallisesti, ei vielä julkaistu |
 
 Tarkistettu:
 - `npm test`: 50 testiä läpi. Kattaa summat, tarjousvertailun, varaston vähennyksen, myynnin perumisen sekä CSV- ja JSON-tuonnin ja -viennin.
@@ -100,13 +101,15 @@ id;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano
 | hinta | Hinta-arvio euroina, `12,50` tai `12.50` | pakollinen |
 | alaraja | Alarajahinta euroina, tyhjä = ei alarajaa | valinnainen |
 | kpl | Kappalemäärä, kokonaisluku | valinnainen, oletus 1 |
+| kokoelma | Vain tuonnissa: samannimiset rivit kootaan kokoelmaksi rivien kappalemäärillä. Jos samanniminen kokoelma on jo olemassa, sitä täydennetään. | valinnainen |
 
-Sallitut englanninkieliset otsikot: name, set, number, language, condition, price, floor, quantity, note.
+Sallitut englanninkieliset otsikot: name, set, number, language, condition, price, floor, quantity, note, collection.
 
 **Tuontisäännöt:**
 - Jos rivin id löytyy sovelluksesta, rivi päivittää vain tiedostossa olevat sarakkeet. Esimerkiksi tiedosto, jossa on vain sarakkeet `id;hinta`, muuttaa pelkät hinnat. Esikatselu näyttää muutokset kentittäin (vanha → uusi).
 - Rivi ilman id:tä lisätään uutena.
 - Jos uusi rivi vastaa jo olemassa olevaa korttia (sama nimi, setti, numero, kieli ja kunto), esikatselu merkitsee sen mahdolliseksi tuplaksi. Käyttäjä valitsee "Ohita" (oletus), "Lisää määrään" tai "Uutena".
+- Kokoelma-sarakkeen rivit liitetään kokoelmaan, vaikka kortti olisi jo olemassa (ohitettu tupla tai ennallaan pysyvä rivi). Esikatselu kertoo, luodaanko uusi kokoelma vai täydennetäänkö vanhaa.
 - Virheelliset rivit näytetään syineen eikä niitä tuoda. Yksittäisiä rivejä voi jättää tuomatta valintaruudusta.
 
 ### Esimerkki: Clauden lisäystiedosto
@@ -124,7 +127,11 @@ Pikachu;Base Set;58;EN;EX;12,50;;2;
 - **Excel ja numerot:** Excel voi tulkita korttinumeron kuten `1/12` päivämääräksi. Jos CSV:tä muokataan Excelissä, numero-sarake kannattaa muotoilla tekstiksi ennen tallennusta.
 - **Selainpaneeli:** Claude-sovelluksen selainpaneeli ei tue service workeria, joten offline testataan headless-Chromella.
 
-## Julkaisuehdotus (ei julkaistu)
+## Julkaisu
+
+Valittu GitHub Pages. Commitit tehdään GitHubin no-reply-osoitteella (asetettu repon `git config user.email`).
+
+### Alkuperäinen vertailu
 
 **Suositus: GitHub Pages GitHub Actionsilla.**
 
@@ -143,7 +150,7 @@ Kumpikin toimii. Valinta riippuu siitä, saako koodi olla julkista.
 
 ## Seuraavat vaiheet
 
-1. Päätä julkaisutapa ja anna lupa julkaisuun.
+1. Julkaise kokoelma-sarakkeen päivitys.
 2. Asenna sovellus iPhonen kotinäytölle ja testaa lentotilassa.
 3. Syötä tai tuo kortit ja tee ensimmäinen varmuuskopio.
 4. Käytä messuilla ja kirjaa havainnot tähän tiedostoon.

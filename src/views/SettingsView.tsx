@@ -8,7 +8,7 @@ import { setMeta } from '../lib/ops';
 import { useMetaValue } from '../hooks';
 import { applyTheme, loadTheme, type Theme } from '../prefs';
 import { BackupImportSheet, CsvImportSheet } from './ImportSheets';
-import type { Card } from '../lib/types';
+import type { Card, Collection } from '../lib/types';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -21,7 +21,7 @@ function backupAge(ts: number | null | undefined): string {
   return `Viimeisin varmuuskopio ${days} päivää sitten (${when}).`;
 }
 
-export function SettingsView(props: { cards: Card[] }) {
+export function SettingsView(props: { cards: Card[]; collections: Collection[] }) {
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [csvText, setCsvText] = useState<string | null>(null);
@@ -156,6 +156,7 @@ export function SettingsView(props: { cards: Card[] }) {
       {(csvText !== null || paste) && (
         <CsvImportSheet
           cards={props.cards}
+          collections={props.collections}
           initialText={csvText ?? undefined}
           onClose={() => {
             setCsvText(null);

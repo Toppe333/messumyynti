@@ -48,7 +48,7 @@ function Shell() {
           ) : tab === 'sales' ? (
             <SalesView sales={sales} />
           ) : (
-            <SettingsView cards={cards} />
+            <SettingsView cards={cards} collections={collections} />
           )}
         </main>
       </div>
