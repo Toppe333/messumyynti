@@ -1,0 +1,56 @@
+export const CONDITIONS = ['NM', 'EX', 'GD', 'LP', 'PL', 'PO'] as const;
+export type Condition = (typeof CONDITIONS)[number];
+
+/** Rahasummat ovat aina sentteinä kokonaislukuina. */
+export interface Card {
+  id: string;
+  name: string;
+  set: string;
+  number: string;
+  language: string;
+  condition: Condition;
+  priceCents: number;
+  floorCents: number | null;
+  quantity: number;
+  note: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CollectionItem {
+  cardId: string;
+  quantity: number;
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+  items: CollectionItem[];
+  bundlePriceCents: number | null;
+  createdAt: number;
+}
+
+export interface SaleItem {
+  cardId: string;
+  name: string;
+  quantity: number;
+  priceCents: number;
+}
+
+export interface Sale {
+  id: string;
+  time: number;
+  items: SaleItem[];
+  estimateCents: number;
+  actualCents: number;
+}
+
+/** Valinta: kortin id → valittu kappalemäärä. */
+export type Selection = Record<string, number>;
+
+export interface MetaRow {
+  key: string;
+  value: unknown;
+}
+
+export type CardInput = Omit<Card, 'id' | 'createdAt' | 'updatedAt'>;

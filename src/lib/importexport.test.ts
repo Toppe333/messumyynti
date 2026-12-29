@@ -1,0 +1,179 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { db, useFreshDb } from './db';
+import { addCard, getSelection, recordSale, saveCollection, setSelection } from './ops';
+import { applyCsvImport, cardsToCsv, parseCsv, planCsvImport } from './csv';
+import { countsOf, currentCounts, exportAll, importAll, parseBackup } from './backup';
+import { card } from '../test/fixtures';
+
+let dbn = 0;
+beforeEach(() => {
+  useFreshDb(`test-io-${++dbn}`);
+});
+
+describe('CSV-jäsennys', () => {
+  it('lainausmerkit, puolipisteet ja rivinvaihdot kentissä', () => {
+    const rows = parseCsv('﻿a;b;c\r\n"x;y";"sanoi ""moi""";"rivi1\nrivi2"\r\n\r\n');
+    expect(rows).toEqual([
+      ['a', 'b', 'c'],
+      ['x;y', 'sanoi "moi"', 'rivi1\nrivi2'],
+    ]);
+  });
+  it('tunnistaa pilkkuerottimen, jos puolipistettä ei ole', () => {
+    expect(parseCsv('nimi,hinta\nDitto,12')).toEqual([
+      ['nimi', 'hinta'],
+      ['Ditto', '12'],
+    ]);
+  });
+});
+
+describe('CSV-vienti', () => {
+  it('BOM, puolipisteet, CRLF ja pilkkudesimaalit', () => {
+    const csv = cardsToCsv([card({ id: 'x1', name: 'Ditto; holo', priceCents: 1250, floorCents: 1000, quantity: 2, note: 'Sanoi "moi"' })]);
+    expect(csv.startsWith('﻿id;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano\r\n')).toBe(true);
+    expect(csv).toContain('x1;"Ditto; holo";Base Set;');
+    expect(csv).toContain(';NM;12,50;10,00;2;"Sanoi ""moi"""\r\n');
+  });
+  it('vienti → tuonti on häviötön', async () => {
+    const orig = [
+      card({ id: 'r1', name: 'Mewtwo "GX"', note: 'rivi1\nrivi2', floorCents: null, priceCents: 5 }),
+      card({ id: 'r2', name: 'Ääkkönen', language: 'JP', condition: 'PO', quantity: 0 }),
+    ];
+    const plan = planCsvImport(cardsToCsv(orig), []);
+    expect(plan.counts.new).toBe(2);
+    await applyCsvImport(plan);
+    const back = await db.cards.orderBy('name').toArray();
+    for (const o of orig) {
+      const b = back.find((x) => x.id === o.id)!;
+      const { createdAt: _a, updatedAt: _b, ...rest } = b;
+      const { createdAt: _c, updatedAt: _d, ...want } = o;
+      expect(rest).toEqual(want);
+    }
+  });
+});
+
+describe('CSV-tuonnin suunnitelma', () => {
+  it('uudet, päivitykset, muuttumattomat, tuplat ja virheet', () => {
+    const existing = [
+      card({ id: 'e1', name: 'Ditto', set: 'Fossil', number: '3', priceCents: 4000 }),
+      card({ id: 'e2', name: 'Mew', set: 'Promo', number: '8', priceCents: 2000 }),
+    ];
+    const text = [
+      'id;nimi;setti;numero;kieli;kunto;hinta;kpl',
+      'e1;Ditto;Fossil;3;EN;NM;45,00;1', // päivitys: hinta
+      'e2;Mew;Promo;8;EN;NM;20;1', // ei muutosta
+      ';Pikachu;Base Set;58;EN;EX;12.5;2', // uusi
+      ';ditto;fossil;3;EN;NM;40;1', // tupla (kirjainkoko ei ratkaise)
+      ';Charmander;Base;46;EN;XX;10;1', // virhe: kunto
+      ';;Base;1;EN;NM;abc;1', // virheet: nimi ja hinta
+      ';Bulbasaur;Base;44;EN;NM;;', // virhe: hinta puuttuu
+    ].join('\n');
+    const plan = planCsvImport(text, existing);
+    expect(plan.headerErrors).toEqual([]);
+    expect(plan.counts).toEqual({ new: 1, update: 1, unchanged: 1, duplicate: 1, error: 3 });
+    const upd = plan.rows.find((r) => r.kind === 'update')!;
+    expect(upd.changes).toEqual([{ field: 'priceCents', from: 4000, to: 4500 }]);
+    const nw = plan.rows.find((r) => r.kind === 'new')!;
+    expect(nw.fields).toMatchObject({ name: 'Pikachu', priceCents: 1250, quantity: 2, condition: 'EX', floorCents: null });
+    expect(plan.rows.find((r) => r.line === 6)!.errors[0]).toMatch(/Tuntematon kunto/);
+    expect(plan.rows.find((r) => r.line === 7)!.errors).toEqual(['Virheellinen hinta "abc"', 'Nimi puuttuu.']);
+    expect(plan.rows.find((r) => r.line === 8)!.errors).toEqual(['Hinta puuttuu.']);
+  });
+  it('osittainen tiedosto päivittää vain annetut sarakkeet', () => {
+    const existing = [card({ id: 'e1', name: 'Ditto', priceCents: 4000, note: 'säilyy' })];
+    const plan = planCsvImport('id;hinta\ne1;50', existing);
+    expect(plan.rows[0].kind).toBe('update');
+    expect(plan.rows[0].changes).toEqual([{ field: 'priceCents', from: 4000, to: 5000 }]);
+  });
+  it('vaatii otsikon', () => {
+    expect(planCsvImport('Ditto;12', []).headerErrors[0]).toMatch(/Otsikkorivi/);
+    expect(planCsvImport('', []).headerErrors[0]).toMatch(/tyhjä/);
+  });
+  it('kertoo tuntemattomat sarakkeet ja hyväksyy englanninkieliset otsikot', () => {
+    const plan = planCsvImport('name;price;condition;outo\nDitto;5;nm;x', []);
+    expect(plan.unknownColumns).toEqual(['outo']);
+    expect(plan.rows[0]).toMatchObject({ kind: 'new', fields: { name: 'Ditto', priceCents: 500, condition: 'NM' } });
+  });
+});
+
+describe('CSV-tuonnin suoritus', () => {
+  it('päivittää, lisää ja käsittelee tuplat valinnan mukaan', async () => {
+    const d = await addCard({ name: 'Ditto', set: 'Fossil', number: '3', language: 'EN', condition: 'NM', priceCents: 4000, floorCents: null, quantity: 1, note: '' });
+    const text = [
+      'id;nimi;setti;numero;kieli;kunto;hinta;kpl',
+      `${d.id};Ditto;Fossil;3;EN;NM;45;1`,
+      ';Ditto;Fossil;3;EN;NM;40;2',
+      ';Ditto;Fossil;3;EN;NM;40;5',
+      ';Pikachu;Base;58;EN;NM;10;1',
+      ';Mew;Promo;8;EN;NM;20;1',
+    ].join('\n');
+    const plan = planCsvImport(text, await db.cards.toArray());
+    const res = await applyCsvImport(plan, {
+      duplicateActions: new Map([[3, 'increase']]), // rivi 4 jää oletukseksi = ohita
+      excluded: new Set([6]),
+    });
+    expect(res).toEqual({ added: 1, updated: 1, increased: 1, skipped: 2 });
+    const ditto = (await db.cards.get(d.id))!;
+    expect(ditto.priceCents).toBe(4500);
+    expect(ditto.quantity).toBe(3);
+    expect((await db.cards.toArray()).map((c) => c.name).sort()).toEqual(['Ditto', 'Pikachu']);
+  });
+  it('tupla lisättynä uutena saa oman id:n', async () => {
+    await addCard({ name: 'Ditto', set: '', number: '', language: '', condition: 'NM', priceCents: 1, floorCents: null, quantity: 1, note: '' });
+    const plan = planCsvImport('nimi;kunto;hinta\nDitto;NM;1', await db.cards.toArray());
+    await applyCsvImport(plan, { duplicateActions: new Map([[2, 'add']]) });
+    expect(await db.cards.count()).toBe(2);
+  });
+});
+
+describe('JSON-varmuuskopio', () => {
+  async function seed() {
+    const a = await addCard({ name: 'Ditto', set: 'Fossil', number: '3', language: 'EN', condition: 'NM', priceCents: 4000, floorCents: 3000, quantity: 3, note: 'x' });
+    const b = await addCard({ name: 'Mew', set: 'Promo', number: '8', language: 'JP', condition: 'EX', priceCents: 2000, floorCents: null, quantity: 1, note: '' });
+    await saveCollection('Kokoelma', { [a.id]: 2, [b.id]: 1 }, 5000);
+    await setSelection({ [a.id]: 1 });
+    await recordSale(3500);
+    await setSelection({ [b.id]: 1 });
+    return { a, b };
+  }
+
+  it('vienti → tuonti palauttaa saman datan', async () => {
+    await seed();
+    const backup = await exportAll();
+    const text = JSON.stringify(backup);
+    useFreshDb(`test-io-${++dbn}`);
+    const parsed = parseBackup(text);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    await importAll(parsed.backup);
+    const again = await exportAll();
+    expect({ ...again, exportedAt: '' }).toEqual({ ...backup, exportedAt: '' });
+  });
+
+  it('tuonti korvaa olemassa olevan datan ja vertailu näyttää määrät', async () => {
+    await seed();
+    const backup = await exportAll();
+    await addCard({ name: 'Ylimääräinen', set: '', number: '', language: '', condition: 'NM', priceCents: 1, floorCents: null, quantity: 9, note: '' });
+    expect(await currentCounts()).toEqual({ cards: 3, pieces: 2 + 1 + 9, collections: 1, sales: 1 });
+    expect(countsOf(backup)).toEqual({ cards: 2, pieces: 3, collections: 1, sales: 1 });
+    await importAll(backup);
+    expect(await currentCounts()).toEqual(countsOf(backup));
+  });
+
+  it('pudottaa valinnasta kortit, joita ei ole', async () => {
+    const { b } = await seed();
+    const backup = await exportAll();
+    backup.selection = { [b.id]: 1, puuttuva: 2 };
+    await importAll(backup);
+    expect(await getSelection()).toEqual({ [b.id]: 1 });
+  });
+
+  it('hylkää virheelliset tiedostot', () => {
+    expect(parseBackup('ei jsonia')).toEqual({ ok: false, errors: ['Tiedosto ei ole kelvollista JSONia.'] });
+    expect(parseBackup('{"app":"muu"}').ok).toBe(false);
+    expect(parseBackup(JSON.stringify({ app: 'messumyynti', version: 99, cards: [], collections: [], sales: [] })).ok).toBe(false);
+    const bad = { app: 'messumyynti', version: 1, cards: [{ id: 'x', name: 'Ditto', priceCents: 1.5 }], collections: [], sales: [], selection: {} };
+    const r = parseBackup(JSON.stringify(bad));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.some((e) => e.includes('virheellinen hinta'))).toBe(true);
+  });
+});

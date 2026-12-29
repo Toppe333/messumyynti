@@ -1,0 +1,164 @@
+import { createPortal } from 'react-dom';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { parseEuro } from '../lib/money';
+
+// ---------- Paneeli (modaali, nousee alhaalta) ----------
+
+export function Sheet(props: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; tall?: boolean }) {
+  const { onClose } = props;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`sheet${props.tall ? ' sheet-tall' : ''}`} role="dialog" aria-modal="true" aria-label={props.title}>
+        <header className="sheet-head">
+          <h2>{props.title}</h2>
+          <button type="button" className="btn-icon" onClick={onClose} aria-label="Sulje">
+            ✕
+          </button>
+        </header>
+        <div className="sheet-body">{props.children}</div>
+        {props.footer && <footer className="sheet-foot">{props.footer}</footer>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+// ---------- Rahakenttä ----------
+
+export function MoneyInput(props: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  large?: boolean;
+  autoFocus?: boolean;
+  hint?: string;
+  id?: string;
+}) {
+  const invalid = props.value.trim() !== '' && parseEuro(props.value) === null;
+  const id = props.id ?? `m-${props.label}`;
+  return (
+    <div className={`field${props.large ? ' field-large' : ''}`}>
+      <label htmlFor={id}>{props.label}</label>
+      <div className="money-wrap">
+        <input
+          id={id}
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          enterKeyHint="done"
+          placeholder={props.placeholder ?? '0,00'}
+          value={props.value}
+          autoFocus={props.autoFocus}
+          aria-invalid={invalid}
+          onChange={(e) => props.onChange(e.target.value)}
+        />
+        <span className="money-suffix">€</span>
+      </div>
+      {invalid ? <p className="field-error">Anna summa muodossa 12,50 tai 12.50</p> : props.hint && <p className="field-hint">{props.hint}</p>}
+    </div>
+  );
+}
+
+// ---------- Määrän säädin ----------
+
+export function Stepper(props: { value: number; min?: number; max?: number; onChange: (v: number) => void; label: string }) {
+  const min = props.min ?? 0;
+  const max = props.max ?? 9999;
+  return (
+    <div className="stepper" role="group" aria-label={props.label}>
+      <button type="button" className="btn-step" onClick={() => props.onChange(Math.max(min, props.value - 1))} disabled={props.value <= min} aria-label="Vähennä">
+        −
+      </button>
+      <span className="stepper-value" aria-live="polite">
+        {props.value}
+      </span>
+      <button type="button" className="btn-step" onClick={() => props.onChange(Math.min(max, props.value + 1))} disabled={props.value >= max} aria-label="Lisää">
+        +
+      </button>
+    </div>
+  );
+}
+
+// ---------- Kaksivaiheinen vahvistus ----------
+
+export function ConfirmButton(props: { label: string; confirmLabel: string; onConfirm: () => void; className?: string; disabled?: boolean }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <button
+      type="button"
+      disabled={props.disabled}
+      className={`${props.className ?? 'btn btn-danger-outline'}${armed ? ' armed' : ''}`}
+      onClick={() => {
+        if (armed) {
+          setArmed(false);
+          props.onConfirm();
+        } else setArmed(true);
+      }}
+    >
+      {armed ? props.confirmLabel : props.label}
+    </button>
+  );
+}
+
+// ---------- Ilmoitukset (toast) ----------
+
+interface ToastData {
+  id: number;
+  message: string;
+  action?: { label: string; run: () => void };
+  duration: number;
+  tone?: 'error';
+}
+
+type ShowToast = (message: string, opts?: { action?: ToastData['action']; duration?: number; tone?: 'error' }) => void;
+
+const ToastCtx = createContext<ShowToast>(() => {});
+export const useToast = () => useContext(ToastCtx);
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toast, setToast] = useState<ToastData | null>(null);
+  const seq = useRef(0);
+  const show = useCallback<ShowToast>((message, opts) => {
+    setToast({ id: ++seq.current, message, action: opts?.action, duration: opts?.duration ?? (opts?.action ? 8000 : 3000), tone: opts?.tone });
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast((cur) => (cur?.id === toast.id ? null : cur)), toast.duration);
+    return () => clearTimeout(t);
+  }, [toast]);
+  return (
+    <ToastCtx.Provider value={show}>
+      {children}
+      <div className="toast-region" aria-live="polite">
+        {toast && (
+          <div className={`toast${toast.tone === 'error' ? ' toast-error' : ''}`} key={toast.id}>
+            <span>{toast.message}</span>
+            {toast.action && (
+              <button
+                type="button"
+                className="toast-action"
+                onClick={() => {
+                  toast.action!.run();
+                  setToast(null);
+                }}
+              >
+                {toast.action.label}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </ToastCtx.Provider>
+  );
+}

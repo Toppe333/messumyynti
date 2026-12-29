@@ -1,0 +1,338 @@
+import { cardKey } from './calc';
+import { db, newId } from './db';
+import { centsToCsv, parseEuro } from './money';
+import { CONDITIONS, type Card, type Condition } from './types';
+
+/**
+ * Korttien CSV-muoto (Excel-yhteensopiva): puolipiste-erotin, UTF-8 BOM, CRLF-rivinvaihdot.
+ * Sarakkeet tunnistetaan otsikon nimestä, joten järjestys on vapaa ja sarakkeita voi jättää pois.
+ *  - Rivi, jonka id löytyy sovelluksesta, päivittää kortin (vain tiedostossa olevat sarakkeet).
+ *  - Rivi ilman id:tä (tai tuntemattomalla id:llä) lisätään uutena; silloin nimi, kunto ja hinta ovat pakollisia.
+ */
+export const CSV_COLUMNS = ['id', 'nimi', 'setti', 'numero', 'kieli', 'kunto', 'hinta', 'alaraja', 'kpl', 'muistiinpano'] as const;
+type Column = (typeof CSV_COLUMNS)[number];
+
+const ALIASES: Record<string, Column> = {
+  id: 'id',
+  nimi: 'nimi',
+  name: 'nimi',
+  setti: 'setti',
+  set: 'setti',
+  numero: 'numero',
+  number: 'numero',
+  nro: 'numero',
+  kieli: 'kieli',
+  language: 'kieli',
+  kunto: 'kunto',
+  condition: 'kunto',
+  hinta: 'hinta',
+  'hinta-arvio': 'hinta',
+  arvio: 'hinta',
+  price: 'hinta',
+  alaraja: 'alaraja',
+  alarajahinta: 'alaraja',
+  floor: 'alaraja',
+  kpl: 'kpl',
+  'kappalemäärä': 'kpl',
+  'määrä': 'kpl',
+  quantity: 'kpl',
+  muistiinpano: 'muistiinpano',
+  note: 'muistiinpano',
+};
+
+// ---------- Vienti ----------
+
+function csvField(v: string): string {
+  return /[;"\r\n]/.test(v) || v !== v.trim() ? `"${v.replace(/"/g, '""')}"` : v;
+}
+
+export function cardsToCsv(cards: Card[]): string {
+  const rows = [CSV_COLUMNS.join(';')];
+  for (const c of cards) {
+    rows.push(
+      [c.id, c.name, c.set, c.number, c.language, c.condition, centsToCsv(c.priceCents), centsToCsv(c.floorCents), String(c.quantity), c.note]
+        .map(csvField)
+        .join(';'),
+    );
+  }
+  return '﻿' + rows.join('\r\n') + '\r\n';
+}
+
+// ---------- Jäsennys ----------
+
+/** Jäsentää CSV-tekstin riveiksi. Tukee lainausmerkkejä, rivinvaihtoja kentissä, BOMia ja CRLF:ää. */
+export function parseCsv(text: string, delimiter?: string): string[][] {
+  let s = text.replace(/^﻿/, '');
+  const firstLine = s.split(/\r?\n/, 1)[0] ?? '';
+  const delim = delimiter ?? (firstLine.includes(';') ? ';' : firstLine.includes('\t') ? '\t' : ',');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (s[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else inQuotes = false;
+      } else field += ch;
+    } else if (ch === '"' && field === '') inQuotes = true;
+    else if (ch === delim) {
+      row.push(field);
+      field = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && s[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else field += ch;
+  }
+  if (field !== '' || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((f) => f.trim() !== ''));
+}
+
+// ---------- Tuonnin suunnitelma ----------
+
+export type CardFields = Pick<Card, 'name' | 'set' | 'number' | 'language' | 'condition' | 'priceCents' | 'floorCents' | 'quantity' | 'note'>;
+type FieldName = keyof CardFields;
+
+export const FIELD_LABELS: Record<FieldName, string> = {
+  name: 'nimi',
+  set: 'setti',
+  number: 'numero',
+  language: 'kieli',
+  condition: 'kunto',
+  priceCents: 'hinta',
+  floorCents: 'alaraja',
+  quantity: 'kpl',
+  note: 'muistiinpano',
+};
+
+const COLUMN_TO_FIELD: Record<Exclude<Column, 'id'>, FieldName> = {
+  nimi: 'name',
+  setti: 'set',
+  numero: 'number',
+  kieli: 'language',
+  kunto: 'condition',
+  hinta: 'priceCents',
+  alaraja: 'floorCents',
+  kpl: 'quantity',
+  muistiinpano: 'note',
+};
+
+export interface FieldChange {
+  field: FieldName;
+  from: CardFields[FieldName];
+  to: CardFields[FieldName];
+}
+
+export type PlanKind = 'new' | 'update' | 'unchanged' | 'duplicate' | 'error';
+
+export interface PlanRow {
+  /** Rivinumero tiedostossa (otsikko on rivi 1). */
+  line: number;
+  kind: PlanKind;
+  /** Uuden kortin id (tiedostosta tai luotu). */
+  id?: string;
+  fields?: Partial<CardFields>;
+  existing?: Card;
+  changes?: FieldChange[];
+  errors: string[];
+}
+
+export interface ImportPlan {
+  rows: PlanRow[];
+  /** Otsikon virheet: tuntemattomat tai puuttuvat sarakkeet. */
+  headerErrors: string[];
+  unknownColumns: string[];
+  counts: Record<PlanKind, number>;
+}
+
+function parseRowFields(cols: (Column | null)[], cells: string[]): { id: string; fields: Partial<CardFields>; errors: string[] } {
+  const fields: Partial<CardFields> = {};
+  const errors: string[] = [];
+  let id = '';
+  cols.forEach((col, i) => {
+    if (!col) return;
+    const raw = (cells[i] ?? '').trim();
+    switch (col) {
+      case 'id':
+        id = raw;
+        break;
+      case 'nimi':
+      case 'setti':
+      case 'numero':
+      case 'kieli':
+      case 'muistiinpano':
+        fields[COLUMN_TO_FIELD[col] as 'name'] = raw;
+        break;
+      case 'kunto': {
+        const k = raw.toUpperCase();
+        if (raw === '') break;
+        if ((CONDITIONS as readonly string[]).includes(k)) fields.condition = k as Condition;
+        else errors.push(`Tuntematon kunto "${raw}" (sallitut: ${CONDITIONS.join(', ')})`);
+        break;
+      }
+      case 'hinta': {
+        if (raw === '') break;
+        const v = parseEuro(raw);
+        if (v === null) errors.push(`Virheellinen hinta "${raw}"`);
+        else fields.priceCents = v;
+        break;
+      }
+      case 'alaraja': {
+        if (raw === '') {
+          fields.floorCents = null;
+          break;
+        }
+        const v = parseEuro(raw);
+        if (v === null) errors.push(`Virheellinen alaraja "${raw}"`);
+        else fields.floorCents = v;
+        break;
+      }
+      case 'kpl': {
+        if (raw === '') break;
+        if (!/^\d+$/.test(raw)) errors.push(`Virheellinen kappalemäärä "${raw}"`);
+        else fields.quantity = Number(raw);
+        break;
+      }
+    }
+  });
+  return { id, fields, errors };
+}
+
+export function planCsvImport(text: string, existingCards: Card[]): ImportPlan {
+  const table = parseCsv(text);
+  const counts: Record<PlanKind, number> = { new: 0, update: 0, unchanged: 0, duplicate: 0, error: 0 };
+  const plan: ImportPlan = { rows: [], headerErrors: [], unknownColumns: [], counts };
+  if (table.length === 0) {
+    plan.headerErrors.push('Tiedosto on tyhjä.');
+    return plan;
+  }
+  const header = table[0].map((h) => h.trim().toLocaleLowerCase('fi'));
+  const cols: (Column | null)[] = header.map((h) => ALIASES[h] ?? null);
+  header.forEach((h, i) => {
+    if (!cols[i] && h !== '') plan.unknownColumns.push(table[0][i].trim());
+  });
+  const seen = new Set<Column>();
+  cols.forEach((c, i) => {
+    if (!c) return;
+    if (seen.has(c)) {
+      plan.headerErrors.push(`Sarake "${table[0][i].trim()}" on kahteen kertaan.`);
+      cols[i] = null;
+    }
+    seen.add(c);
+  });
+  if (!seen.has('id') && !seen.has('nimi')) {
+    plan.headerErrors.push('Otsikkorivi puuttuu tai siinä ei ole id- eikä nimi-saraketta.');
+    return plan;
+  }
+
+  const byId = new Map(existingCards.map((c) => [c.id, c]));
+  const byKey = new Map(existingCards.map((c) => [cardKey(c), c]));
+
+  table.slice(1).forEach((cells, idx) => {
+    const line = idx + 2;
+    const { id, fields, errors } = parseRowFields(cols, cells);
+    const existing = id ? byId.get(id) : undefined;
+    if (existing) {
+      if (fields.name !== undefined && fields.name === '') errors.push('Nimi ei voi olla tyhjä.');
+      if (errors.length) {
+        plan.rows.push({ line, kind: 'error', id, fields, existing, errors });
+        return;
+      }
+      const changes: FieldChange[] = [];
+      for (const key of Object.keys(fields) as FieldName[]) {
+        if (fields[key] !== existing[key]) changes.push({ field: key, from: existing[key], to: fields[key]! });
+      }
+      plan.rows.push({ line, kind: changes.length ? 'update' : 'unchanged', id, fields, existing, changes, errors });
+      return;
+    }
+    if (!fields.name) errors.push('Nimi puuttuu.');
+    if (fields.condition === undefined && !errors.some((e) => e.startsWith('Tuntematon kunto'))) errors.push('Kunto puuttuu.');
+    if (fields.priceCents === undefined && !errors.some((e) => e.startsWith('Virheellinen hinta'))) errors.push('Hinta puuttuu.');
+    if (errors.length) {
+      plan.rows.push({ line, kind: 'error', fields, errors });
+      return;
+    }
+    const full: CardFields = {
+      name: fields.name!,
+      set: fields.set ?? '',
+      number: fields.number ?? '',
+      language: fields.language ?? '',
+      condition: fields.condition!,
+      priceCents: fields.priceCents!,
+      floorCents: fields.floorCents ?? null,
+      quantity: fields.quantity ?? 1,
+      note: fields.note ?? '',
+    };
+    const dup = byKey.get(cardKey(full));
+    plan.rows.push({ line, kind: dup ? 'duplicate' : 'new', id: id || newId(), fields: full, existing: dup, errors });
+  });
+  for (const r of plan.rows) counts[r.kind]++;
+  return plan;
+}
+
+/** Tuplarivin käsittely: lisää uutena, kasvata olemassa olevan määrää, tai ohita. */
+export type DuplicateAction = 'skip' | 'add' | 'increase';
+
+export interface ApplyOptions {
+  /** Rivit (rivinumero), jotka jätetään tuomatta. */
+  excluded?: Set<number>;
+  /** Tuplarivien käsittely rivinumeroittain; oletus "skip". */
+  duplicateActions?: Map<number, DuplicateAction>;
+}
+
+export interface ApplyResult {
+  added: number;
+  updated: number;
+  increased: number;
+  skipped: number;
+}
+
+export async function applyCsvImport(plan: ImportPlan, opts: ApplyOptions = {}): Promise<ApplyResult> {
+  const res: ApplyResult = { added: 0, updated: 0, increased: 0, skipped: 0 };
+  const now = Date.now();
+  await db.transaction('rw', db.cards, async () => {
+    for (const row of plan.rows) {
+      if (opts.excluded?.has(row.line) || row.kind === 'error' || row.kind === 'unchanged') {
+        res.skipped++;
+        continue;
+      }
+      if (row.kind === 'update' && row.existing) {
+        const patch: Partial<Card> = { updatedAt: now };
+        for (const ch of row.changes ?? []) (patch as Record<string, unknown>)[ch.field] = ch.to;
+        await db.cards.update(row.existing.id, patch);
+        res.updated++;
+        continue;
+      }
+      const f = row.fields as CardFields;
+      if (row.kind === 'duplicate') {
+        const action = opts.duplicateActions?.get(row.line) ?? 'skip';
+        if (action === 'skip') {
+          res.skipped++;
+          continue;
+        }
+        if (action === 'increase' && row.existing) {
+          const cur = await db.cards.get(row.existing.id);
+          if (cur) {
+            await db.cards.update(cur.id, { quantity: cur.quantity + f.quantity, updatedAt: now });
+            res.increased++;
+            continue;
+          }
+        }
+      }
+      let id = row.id ?? newId();
+      if (await db.cards.get(id)) id = newId();
+      await db.cards.add({ ...f, id, createdAt: now, updatedAt: now });
+      res.added++;
+    }
+  });
+  return res;
+}

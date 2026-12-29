@@ -1,0 +1,149 @@
+# Messumyynti – projektin koonti
+
+PWA Pokémon-korttien myyntiin messuilla. Puhelimella, yhdellä kädellä, ostaja edessä.
+Ei backendiä, ei kirjautumista, ei analytiikkaa. Data vain laitteen IndexedDB:ssä.
+
+## Tila (29.12.2026)
+
+Versio 0.1.0 on toiminnallisesti valmis, mutta sitä ei ole julkaistu.
+
+| Vaihe | Tila |
+|---|---|
+| Kortit: lisäys, muokkaus, poisto, haku, suodatus, järjestys | ✅ |
+| Valinta, alapalkki, tarjousvertailu, alarajat | ✅ |
+| Kokoelmat | ✅ |
+| Myynti, peruminen, historia, päivän summa | ✅ |
+| JSON-varmuuskopio, CSV-vienti/tuonti, CSV:n liittäminen | ✅ |
+| PWA: manifest, kuvakkeet, service worker, offline | ✅ |
+| Julkaisu | ⏳ odottaa lupaa |
+
+Tarkistettu:
+- `npm test`: 50 testiä läpi. Kattaa summat, tarjousvertailun, varaston vähennyksen, myynnin perumisen sekä CSV- ja JSON-tuonnin ja -viennin.
+- `npm run build`: läpi (tsc + vite build, service workerin ennakkovälimuistissa 19 tiedostoa).
+- Offline: headless Chrome latasi sovelluksen, palvelin pysäytettiin ja sivu ladattiin uudelleen. Sivu tuli service workerilta ja tallennettu kortti oli tallessa.
+- Käyttöliittymä käytiin läpi 390 × 844 -näkymässä vaaleassa ja tummassa teemassa.
+
+Ei vielä testattu oikealla puhelimella. Ennen messuja kannattaa kokeilla vähintään iPhonen kotinäyttöasennus, offline-käynnistys lentotilassa ja varmuuskopion vienti iCloud Driveen.
+
+## Käynnistys kehityskoneella
+
+```bash
+npm install          # asentaa riippuvuudet
+npm run dev          # kehityspalvelin, http://localhost:5173
+npm test             # testit
+npm run build        # tuotantoversio kansioon dist/
+npm run preview      # tuotantoversio paikallisesti, http://localhost:4173 (service worker toimii)
+npm run icons        # luo PNG-kuvakkeet public/favicon.svg:stä
+```
+
+## Rakenne
+
+```
+src/lib/        logiikka ilman käyttöliittymää (kaikki testattu)
+  money.ts      sentit ⇄ teksti, pilkku ja piste
+  calc.ts       summat, tarjousvertailu, alarajat, kokoelmavertailu, haku
+  db.ts         Dexie-tietokanta (cards, collections, sales, meta)
+  ops.ts        valinta, kokoelmat, myynti ja peruminen (transaktioina)
+  csv.ts        CSV-vienti, jäsennys, tuontisuunnitelma ja sen suoritus
+  backup.ts     JSON-varmuuskopio ja sen tarkistus
+src/views/      näkymät: kortit, valinta, kokoelmat, myynnit, asetukset, tuonnit
+src/components/ yhteiset osat: paneeli, rahakenttä, määräsäädin, ilmoitukset
+```
+
+## Päätökset
+
+- **Raha** tallennetaan sentteinä kokonaislukuina. Syötteenä kelpaa `12,50`, `12.5` tai `12`. Tuhaterottimia ei hyväksytä, koska `1.250` olisi monitulkintainen.
+- **Prosenttiero** pyöristetään kokonaisluvuksi, puolikkaat poispäin nollasta. Jos vertailukohta on 0 €, prosenttia ei näytetä.
+- **Napautus** valitsee yhden kappaleen. Määrää säädetään erittelyssä, eikä se voi ylittää varastoa. Loppunutta korttia ei voi valita.
+- **"Valitse kaikki näkyvät"** lisää haun ja suodatuksen tulokset, joita on varastossa. Jo valittujen määrä säilyy.
+- **Valinta** tallennetaan IndexedDB:hen (meta/selection), joten se säilyy haun vaihtuessa ja sovelluksen sulkeutuessa.
+- **Tyhjennys** näyttää 8 sekunnin "Kumoa"-ilmoituksen.
+- **Alarajat** ovat paneelin omaa tilaa, joten ne piiloutuvat aina, kun paneeli suljetaan. Jos jokin alaraja puuttuu, sovellus kertoo montako puuttuu ja näyttää tiedossa olevien summan erikseen, ei kokonaissummana.
+- **Kokoelma valintaan**: kunkin kortin määräksi tulee vähintään kokoelman määrä, enintään varasto. Toinen napautus ei tuplaa valintaa. Tallennettu kokoelma ei muutu.
+- **Pakettihinta** on vertailukohtana vain, kun valinta vastaa kokoelmaa täsmälleen (samat kortit, samat määrät).
+- **Myynti** kopioi nimen, määrän ja hinta-arvion myyntihetkeltä. Lisäksi tallennetaan `cardId`, jotta peruminen palauttaa oikean kortin. Loppunut kortti jää listaan "Loppu"-merkinnällä.
+- **Myynnin peruminen** koskee viimeisintä myyntiä. Jos kortti on poistettu välissä, sitä ei voi palauttaa, ja käyttäjälle kerrotaan siitä.
+- **JSON-tuonti** korvaa kaiken datan. Ennen vahvistusta näytetään vertailu nykyiseen.
+- **Pysyvä tallennus** pyydetään käynnistyksessä (`navigator.storage.persist()`). Tila näkyy Asetuksissa.
+- **Tiedostojen vienti** avaa puhelimessa jakovalikon (Tallenna tiedostoihin, AirDrop). Muualla tiedosto ladataan.
+- **Kuvake** on oma (€-hintalappu). Siinä ei käytetä Pokémon-tunnuksia.
+
+## Korttien lisääminen Clauden kautta
+
+Käyttäjä lisää kortteja itse sovelluksessa. Lisäksi hän voi pyytää Claudea tekemään lisäys- tai muutostiedoston.
+
+- **Tiedostojen paikka:** `../Messumyynti-data/`, repon ulkopuolella. Korttidataa ei koskaan viedä repoon. `.gitignore` estää varmuuden vuoksi myös `*.csv`-tiedostot ja varmuuskopio-JSONit.
+- **Tiedostot puhelimeen** saa kahdella tavalla:
+  - kopioi teksti Macilla, ja Applen jaettu leikepöytä vie sen puhelimeen, jossa valitaan Asetukset → "Liitä CSV-teksti"
+  - lähetä tiedosto AirDropilla tai iCloud Driven kautta, ja valitse sovelluksessa "Tuo CSV-tiedosto"
+- **Olemassa olevien korttien muokkaus:**
+  1. Vie kortit sovelluksesta (Asetukset → Vie kortit (CSV)) Macille.
+  2. Claude muokkaa tiedoston. Rivit pitävät id:nsä.
+  3. Tuo tiedosto takaisin.
+
+### CSV-muoto
+
+- Erotin `;`. Sovellus tunnistaa myös `,` ja tabulaattorin, jos otsikossa ei ole puolipistettä.
+- Merkistö UTF-8. Vienti lisää BOMin ja CRLF-rivinvaihdot Exceliä varten.
+- Ensimmäinen rivi on otsikko. Sarakkeet tunnistetaan nimestä, joten järjestys on vapaa ja sarakkeita voi jättää pois.
+
+```
+id;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano
+```
+
+| Sarake | Merkitys | Uudella rivillä |
+|---|---|---|
+| id | Kortin tunniste. Jos id löytyy, rivi päivittää kortin. | tyhjä |
+| nimi | Kortin nimi | pakollinen |
+| setti, numero, kieli, muistiinpano | Vapaata tekstiä | valinnainen |
+| kunto | NM, EX, GD, LP, PL tai PO (kirjainkoko vapaa) | pakollinen |
+| hinta | Hinta-arvio euroina, `12,50` tai `12.50` | pakollinen |
+| alaraja | Alarajahinta euroina, tyhjä = ei alarajaa | valinnainen |
+| kpl | Kappalemäärä, kokonaisluku | valinnainen, oletus 1 |
+
+Sallitut englanninkieliset otsikot: name, set, number, language, condition, price, floor, quantity, note.
+
+**Tuontisäännöt:**
+- Jos rivin id löytyy sovelluksesta, rivi päivittää vain tiedostossa olevat sarakkeet. Esimerkiksi tiedosto, jossa on vain sarakkeet `id;hinta`, muuttaa pelkät hinnat. Esikatselu näyttää muutokset kentittäin (vanha → uusi).
+- Rivi ilman id:tä lisätään uutena.
+- Jos uusi rivi vastaa jo olemassa olevaa korttia (sama nimi, setti, numero, kieli ja kunto), esikatselu merkitsee sen mahdolliseksi tuplaksi. Käyttäjä valitsee "Ohita" (oletus), "Lisää määrään" tai "Uutena".
+- Virheelliset rivit näytetään syineen eikä niitä tuoda. Yksittäisiä rivejä voi jättää tuomatta valintaruudusta.
+
+### Esimerkki: Clauden lisäystiedosto
+
+```
+nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano
+Ditto;Fossil;3;EN;NM;40,00;30,00;1;
+Pikachu;Base Set;58;EN;EX;12,50;;2;
+```
+
+## Tunnetut rajoitukset ja riskit
+
+- **iPhonen tallennustila:** kotinäytön sovelluksella ja Safarilla on eri tallennustila. Kortit pitää syöttää kotinäytöltä avattuun sovellukseen.
+- **Osoitteen vaihto:** jos julkaisuosoite vaihtuu, selain näkee sen uutena sivustona ja data jää vanhaan osoitteeseen. Data siirretään vanhasta osoitteesta JSON-varmuuskopiolla. Osoite kannattaa valita kerralla.
+- **Excel ja numerot:** Excel voi tulkita korttinumeron kuten `1/12` päivämääräksi. Jos CSV:tä muokataan Excelissä, numero-sarake kannattaa muotoilla tekstiksi ennen tallennusta.
+- **Selainpaneeli:** Claude-sovelluksen selainpaneeli ei tue service workeria, joten offline testataan headless-Chromella.
+
+## Julkaisuehdotus (ei julkaistu)
+
+**Suositus: GitHub Pages GitHub Actionsilla.**
+
+- Ilmainen, HTTPS valmiina, eikä erillistä CLI:tä tarvita.
+- Build ajetaan GitHubissa jokaisella pushilla.
+- `base: './'` toimii alikansiossa (`<käyttäjä>.github.io/messumyynti/`).
+- Ilmaisella tilillä Pages vaatii julkisen repon. Repoon menee vain koodi, ei korttidataa.
+
+**Vaihtoehto: Firebase Hosting.**
+
+- Repo voi olla yksityinen, ja osoite on oma (`<projekti>.web.app`).
+- Vaatii Google-tilin, Firebase-projektin ja `firebase-tools`-CLI:n.
+- Julkaisu tehdään omalta koneelta komennolla `firebase deploy`.
+
+Kumpikin toimii. Valinta riippuu siitä, saako koodi olla julkista.
+
+## Seuraavat vaiheet
+
+1. Päätä julkaisutapa ja anna lupa julkaisuun.
+2. Asenna sovellus iPhonen kotinäytölle ja testaa lentotilassa.
+3. Syötä tai tuo kortit ja tee ensimmäinen varmuuskopio.
+4. Käytä messuilla ja kirjaa havainnot tähän tiedostoon.

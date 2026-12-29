@@ -1,0 +1,194 @@
+import { useMemo, useRef, useState } from 'react';
+import { addCard, deleteCard, updateCard } from '../lib/ops';
+import { centsToInput, parseEuro } from '../lib/money';
+import { CONDITIONS, type Card, type CardInput, type Condition } from '../lib/types';
+import { ConfirmButton, MoneyInput, Sheet, Stepper, useToast } from './ui';
+
+const COMMON_LANGUAGES = ['EN', 'JP', 'DE', 'FR', 'IT', 'ES', 'PT', 'KO', 'ZH', 'FI'];
+
+interface Draft {
+  name: string;
+  set: string;
+  number: string;
+  language: string;
+  condition: Condition;
+  price: string;
+  floor: string;
+  quantity: number;
+  note: string;
+}
+
+function toDraft(c?: Card, keep?: Pick<Draft, 'set' | 'language' | 'condition'>): Draft {
+  return {
+    name: c?.name ?? '',
+    set: c?.set ?? keep?.set ?? '',
+    number: c?.number ?? '',
+    language: c?.language ?? keep?.language ?? 'EN',
+    condition: c?.condition ?? keep?.condition ?? 'NM',
+    price: c ? centsToInput(c.priceCents) : '',
+    floor: c ? centsToInput(c.floorCents) : '',
+    quantity: c?.quantity ?? 1,
+    note: c?.note ?? '',
+  };
+}
+
+export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => void }) {
+  const editing = !!props.card;
+  const [d, setD] = useState<Draft>(() => toDraft(props.card));
+  const [tried, setTried] = useState(false);
+  const [added, setAdded] = useState(0);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
+
+  const sets = useMemo(() => [...new Set(props.allCards.map((c) => c.set).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fi')), [props.allCards]);
+  const languages = useMemo(() => [...new Set([...props.allCards.map((c) => c.language).filter(Boolean), ...COMMON_LANGUAGES])], [props.allCards]);
+
+  const priceCents = parseEuro(d.price);
+  const floorCents = d.floor.trim() === '' ? null : parseEuro(d.floor);
+  const errors = {
+    name: d.name.trim() === '' ? 'Nimi puuttuu' : '',
+    price: priceCents === null ? (d.price.trim() === '' ? 'Hinta-arvio puuttuu' : 'Virheellinen summa') : '',
+    floor: d.floor.trim() !== '' && floorCents === null ? 'Virheellinen summa' : '',
+  };
+  const valid = !errors.name && !errors.price && !errors.floor;
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
+
+  async function save(next: boolean) {
+    setTried(true);
+    if (!valid) return;
+    const input: CardInput = {
+      name: d.name,
+      set: d.set,
+      number: d.number,
+      language: d.language,
+      condition: d.condition,
+      priceCents: priceCents!,
+      floorCents,
+      quantity: d.quantity,
+      note: d.note,
+    };
+    if (editing) {
+      await updateCard(props.card!.id, input);
+      toast(`Tallennettu: ${input.name.trim()}`);
+      props.onClose();
+    } else {
+      await addCard(input);
+      if (next) {
+        toast(`Lisätty: ${input.name.trim()}`);
+        setAdded((n) => n + 1);
+        setD(toDraft(undefined, { set: d.set, language: d.language, condition: d.condition }));
+        setTried(false);
+        nameRef.current?.focus();
+      } else {
+        toast(`Lisätty: ${input.name.trim()}`);
+        props.onClose();
+      }
+    }
+  }
+
+  return (
+    <Sheet
+      title={editing ? 'Muokkaa korttia' : added ? `Lisää kortti (${added} lisätty)` : 'Lisää kortti'}
+      onClose={props.onClose}
+      tall
+      footer={
+        <div className="btn-row">
+          {editing ? (
+            <button type="button" className="btn btn-primary btn-block" onClick={() => save(false)}>
+              Tallenna
+            </button>
+          ) : (
+            <>
+              <button type="button" className="btn btn-secondary" onClick={() => save(false)}>
+                Tallenna
+              </button>
+              <button type="button" className="btn btn-primary btn-grow" onClick={() => save(true)}>
+                Tallenna ja lisää seuraava
+              </button>
+            </>
+          )}
+        </div>
+      }
+    >
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save(!editing);
+        }}
+      >
+        <div className="field">
+          <label htmlFor="f-name">Nimi</label>
+          <input id="f-name" ref={nameRef} value={d.name} onChange={(e) => set('name', e.target.value)} autoFocus={!editing} autoComplete="off" enterKeyHint="next" aria-invalid={tried && !!errors.name} />
+          {tried && errors.name && <p className="field-error">{errors.name}</p>}
+        </div>
+        <div className="field-row">
+          <div className="field grow">
+            <label htmlFor="f-set">Setti</label>
+            <input id="f-set" list="dl-sets" value={d.set} onChange={(e) => set('set', e.target.value)} autoComplete="off" />
+            <datalist id="dl-sets">
+              {sets.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          </div>
+          <div className="field w-num">
+            <label htmlFor="f-num">Numero</label>
+            <input id="f-num" value={d.number} onChange={(e) => set('number', e.target.value)} autoComplete="off" />
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="f-lang">Kieli</label>
+          <input id="f-lang" list="dl-langs" value={d.language} onChange={(e) => set('language', e.target.value)} autoComplete="off" />
+          <datalist id="dl-langs">
+            {languages.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
+        </div>
+        <div className="field">
+          <span className="label">Kunto</span>
+          <div className="segmented" role="radiogroup" aria-label="Kunto">
+            {CONDITIONS.map((c) => (
+              <button type="button" key={c} role="radio" aria-checked={d.condition === c} className={d.condition === c ? 'on' : ''} onClick={() => set('condition', c)}>
+                {c}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="field-row">
+          <div className="grow">
+            <MoneyInput id="f-price" label="Hinta-arvio" value={d.price} onChange={(v) => set('price', v)} />
+            {tried && errors.price && d.price.trim() === '' && <p className="field-error">{errors.price}</p>}
+          </div>
+          <div className="grow">
+            <MoneyInput id="f-floor" label="Alaraja (valinnainen)" value={d.floor} onChange={(v) => set('floor', v)} placeholder="–" />
+          </div>
+        </div>
+        {floorCents !== null && priceCents !== null && floorCents > priceCents && <p className="field-hint warn">Alaraja on suurempi kuin hinta-arvio.</p>}
+        <div className="field">
+          <span className="label">Kappalemäärä</span>
+          <Stepper label="Kappalemäärä" value={d.quantity} min={0} onChange={(v) => set('quantity', v)} />
+        </div>
+        <div className="field">
+          <label htmlFor="f-note">Muistiinpano</label>
+          <textarea id="f-note" rows={2} value={d.note} onChange={(e) => set('note', e.target.value)} />
+        </div>
+        <button type="submit" hidden />
+        {editing && (
+          <div className="danger-zone">
+            <ConfirmButton
+              label="Poista kortti"
+              confirmLabel="Vahvista poisto"
+              onConfirm={async () => {
+                await deleteCard(props.card!.id);
+                toast(`Poistettu: ${props.card!.name}`);
+                props.onClose();
+              }}
+            />
+          </div>
+        )}
+      </form>
+    </Sheet>
+  );
+}
