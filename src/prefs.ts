@@ -13,13 +13,15 @@ export const SORT_LABELS: Record<SortKey, string> = {
 
 export interface Filters {
   sort: SortKey;
+  /** Kokoelman id, tai tyhjä = kaikki kortit. */
+  collection: string;
   set: string;
   language: string;
   conditions: Condition[];
   showSoldOut: boolean;
 }
 
-export const DEFAULT_FILTERS: Filters = { sort: 'name', set: '', language: '', conditions: [], showSoldOut: true };
+export const DEFAULT_FILTERS: Filters = { sort: 'name', collection: '', set: '', language: '', conditions: [], showSoldOut: true };
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -40,7 +42,7 @@ export function saveFilters(f: Filters): void {
 }
 
 export function activeFilterCount(f: Filters): number {
-  return (f.set ? 1 : 0) + (f.language ? 1 : 0) + (f.conditions.length ? 1 : 0) + (f.showSoldOut ? 0 : 1);
+  return (f.collection ? 1 : 0) + (f.set ? 1 : 0) + (f.language ? 1 : 0) + (f.conditions.length ? 1 : 0) + (f.showSoldOut ? 0 : 1);
 }
 
 export function loadTheme(): Theme {

@@ -162,3 +162,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     </ToastCtx.Provider>
   );
 }
+
+/** Oma tunniste merkkinä nimen edessä, esim. [a]. */
+export function TagBadge(props: { tag?: string }) {
+  if (!props.tag) return null;
+  return (
+    <span className="tag-badge" aria-label={`tunniste ${props.tag}`}>
+      {props.tag}
+    </span>
+  );
+}
+
+/** Kortin nimi ja tunniste. */
+export function CardName(props: { card: { name: string; tag?: string } }) {
+  return (
+    <span className="card-name">
+      <TagBadge tag={props.card.tag} />
+      {props.card.name}
+    </span>
+  );
+}

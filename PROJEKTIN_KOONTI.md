@@ -17,6 +17,8 @@ Versio 0.1.0 on julkaistu osoitteessa https://toppe333.github.io/messumyynti/ (r
 | PWA: manifest, kuvakkeet, service worker, offline | ✅ |
 | Julkaisu (GitHub Pages) | ✅ 29.12.2026 |
 | CSV-tuonnin kokoelma-sarake | ✅ |
+| Oma tunniste (tarran kirjain) kortille: merkki listassa, haku, CSV-sarake | ✅ |
+| Kokoelmasuodatin korttilistaan | ✅ |
 | Korttilistan leveyskorjaus (pitkät nimet) | ✅ |
 | Hintojen massapäivitys: muutos €/% suurin ensin, Valitse kaikki / Ei mitään | ✅ |
 
@@ -63,6 +65,8 @@ src/components/ yhteiset osat: paneeli, rahakenttä, määräsäädin, ilmoituks
 - **Tyhjennys** näyttää 8 sekunnin "Kumoa"-ilmoituksen.
 - **Alarajat** ovat paneelin omaa tilaa, joten ne piiloutuvat aina, kun paneeli suljetaan. Jos jokin alaraja puuttuu, sovellus kertoo montako puuttuu ja näyttää tiedossa olevien summan erikseen, ei kokonaissummana.
 - **Kokoelma valintaan**: kunkin kortin määräksi tulee vähintään kokoelman määrä, enintään varasto. Toinen napautus ei tuplaa valintaa. Tallennettu kokoelma ei muutu.
+- **Oma tunniste** on vapaa lyhyt teksti (enintään 12 merkkiä). Haku pelkällä tunnisteella ("a") näyttää vain sen tunnisteen kortit; "charmander a" rajaa yhteen korttiin. "Tallenna ja lisää seuraava" ehdottaa seuraavaa tunnistetta (a → b, 1 → 2). Lomake varoittaa, jos samanlaisella kortilla on jo sama tunniste. Vanhat kortit ja varmuuskopiot ilman tunnistetta toimivat (tyhjä tunniste).
+- **Kokoelmasuodatin** näyttää vain valitun kokoelman kortit. Poistettu kokoelma ei suodata.
 - **Pakettihinta** on vertailukohtana vain, kun valinta vastaa kokoelmaa täsmälleen (samat kortit, samat määrät).
 - **Myynti** kopioi nimen, määrän ja hinta-arvion myyntihetkeltä. Lisäksi tallennetaan `cardId`, jotta peruminen palauttaa oikean kortin. Loppunut kortti jää listaan "Loppu"-merkinnällä.
 - **Myynnin peruminen** koskee viimeisintä myyntiä. Jos kortti on poistettu välissä, sitä ei voi palauttaa, ja käyttäjälle kerrotaan siitä.
@@ -91,12 +95,13 @@ Käyttäjä lisää kortteja itse sovelluksessa. Lisäksi hän voi pyytää Clau
 - Ensimmäinen rivi on otsikko. Sarakkeet tunnistetaan nimestä, joten järjestys on vapaa ja sarakkeita voi jättää pois.
 
 ```
-id;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano
+id;tunniste;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano
 ```
 
 | Sarake | Merkitys | Uudella rivillä |
 |---|---|---|
-| id | Kortin tunniste. Jos id löytyy, rivi päivittää kortin. | tyhjä |
+| id | Sovelluksen sisäinen id. Jos id löytyy, rivi päivittää kortin. | tyhjä |
+| tunniste | Oma tunniste, esim. kortin tarran kirjain "a". Näkyy merkkinä nimen edessä ja toimii hakusanana. Erottaa samanlaiset kortit, joten sama kortti eri tunnisteella ei ole tupla. Aliakset: oma tunniste, tag. | tyhjä |
 | nimi | Kortin nimi | pakollinen |
 | setti, numero, kieli, muistiinpano | Vapaata tekstiä | valinnainen |
 | kunto | NM, EX, GD, LP, PL tai PO (kirjainkoko vapaa) | pakollinen |

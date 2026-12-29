@@ -5,6 +5,7 @@ export function card(over: Partial<Card> = {}): Card {
   n++;
   return {
     id: `c${n}`,
+    tag: '',
     name: `Kortti ${n}`,
     set: 'Base Set',
     number: String(n),

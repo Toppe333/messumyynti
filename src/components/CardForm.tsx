@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { addCard, deleteCard, updateCard } from '../lib/ops';
+import { cardKey, nextTag } from '../lib/calc';
 import { centsToInput, parseEuro } from '../lib/money';
 import { CONDITIONS, type Card, type CardInput, type Condition } from '../lib/types';
 import { ConfirmButton, MoneyInput, Sheet, Stepper, useToast } from './ui';
@@ -7,6 +8,7 @@ import { ConfirmButton, MoneyInput, Sheet, Stepper, useToast } from './ui';
 const COMMON_LANGUAGES = ['EN', 'JP', 'DE', 'FR', 'IT', 'ES', 'PT', 'KO', 'ZH', 'FI'];
 
 interface Draft {
+  tag: string;
   name: string;
   set: string;
   number: string;
@@ -18,8 +20,9 @@ interface Draft {
   note: string;
 }
 
-function toDraft(c?: Card, keep?: Pick<Draft, 'set' | 'language' | 'condition'>): Draft {
+function toDraft(c?: Card, keep?: Pick<Draft, 'set' | 'language' | 'condition' | 'tag'>): Draft {
   return {
+    tag: c?.tag ?? keep?.tag ?? '',
     name: c?.name ?? '',
     set: c?.set ?? keep?.set ?? '',
     number: c?.number ?? '',
@@ -50,6 +53,10 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
     price: priceCents === null ? (d.price.trim() === '' ? 'Hinta-arvio puuttuu' : 'Virheellinen summa') : '',
     floor: d.floor.trim() !== '' && floorCents === null ? 'Virheellinen summa' : '',
   };
+  // Saman kortin (nimi, setti, numero, kieli, kunto) muut kappaleet ja niiden tunnisteet.
+  const siblings = props.allCards.filter((c) => c.id !== props.card?.id && d.name.trim() !== '' && cardKey({ ...c, tag: '' }) === cardKey({ ...d, tag: '' }));
+  const siblingTags = [...new Set(siblings.map((c) => c.tag).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fi', { numeric: true }));
+  const tagTaken = d.tag.trim() !== '' && siblings.some((c) => (c.tag ?? '').trim().toLocaleLowerCase('fi') === d.tag.trim().toLocaleLowerCase('fi'));
   const valid = !errors.name && !errors.price && !errors.floor;
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
 
@@ -57,6 +64,7 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
     setTried(true);
     if (!valid) return;
     const input: CardInput = {
+      tag: d.tag,
       name: d.name,
       set: d.set,
       number: d.number,
@@ -76,7 +84,8 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
       if (next) {
         toast(`Lisätty: ${input.name.trim()}`);
         setAdded((n) => n + 1);
-        setD(toDraft(undefined, { set: d.set, language: d.language, condition: d.condition }));
+        // Tunniste jatkuu sarjassa (a → b, 1 → 2), jotta seuraavan kappaleen voi tallentaa heti.
+        setD(toDraft(undefined, { set: d.set, language: d.language, condition: d.condition, tag: nextTag(d.tag) }));
         setTried(false);
         nameRef.current?.focus();
       } else {
@@ -137,15 +146,30 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
             <input id="f-num" value={d.number} onChange={(e) => set('number', e.target.value)} autoComplete="off" />
           </div>
         </div>
-        <div className="field">
-          <label htmlFor="f-lang">Kieli</label>
-          <input id="f-lang" list="dl-langs" value={d.language} onChange={(e) => set('language', e.target.value)} autoComplete="off" />
-          <datalist id="dl-langs">
-            {languages.map((s) => (
-              <option key={s} value={s} />
-            ))}
-          </datalist>
+        <div className="field-row">
+          <div className="field grow">
+            <label htmlFor="f-lang">Kieli</label>
+            <input id="f-lang" list="dl-langs" value={d.language} onChange={(e) => set('language', e.target.value)} autoComplete="off" />
+            <datalist id="dl-langs">
+              {languages.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          </div>
+          <div className="field w-tag">
+            <label htmlFor="f-tag">Oma tunniste</label>
+            <input id="f-tag" value={d.tag} onChange={(e) => set('tag', e.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={12} placeholder="esim. a" />
+          </div>
         </div>
+        {tagTaken ? (
+          <p className="field-hint warn">Tunniste "{d.tag.trim()}" on jo toisella samanlaisella kortilla.</p>
+        ) : (
+          siblings.length > 0 && (
+            <p className="field-hint">
+              Samanlaisia kortteja on jo {siblings.length} kpl{siblingTags.length > 0 ? `, tunnisteet: ${siblingTags.join(', ')}` : ', ei tunnisteita'}.
+            </p>
+          )
+        )}
         <div className="field">
           <span className="label">Kunto</span>
           <div className="segmented" role="radiogroup" aria-label="Kunto">

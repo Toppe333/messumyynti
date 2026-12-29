@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Sheet, useToast } from '../components/ui';
+import { CardName, Sheet, useToast } from '../components/ui';
 import { countsOf, currentCounts, exportAll, importAll, type Backup, type Counts } from '../lib/backup';
 import { applyCsvImport, FIELD_LABELS, planCollections, planCsvImport, priceChange, sortByPriceChange, type DuplicateAction, type FieldChange, type ImportPlan, type PlanRow } from '../lib/csv';
 import { dateStamp, saveFile } from '../lib/files';
@@ -16,7 +16,7 @@ function fmtValue(field: FieldChange['field'], v: unknown): string {
 
 function describe(f: PlanRow['fields']): string {
   if (!f) return '';
-  return [f.set, f.number && `#${f.number}`, f.language, f.condition, f.priceCents !== undefined && formatEuro(f.priceCents), f.quantity !== undefined && `${f.quantity} kpl`]
+  return [f.tag && `tunniste ${f.tag}`, f.set, f.number && `#${f.number}`, f.language, f.condition, f.priceCents !== undefined && formatEuro(f.priceCents), f.quantity !== undefined && `${f.quantity} kpl`]
     .filter(Boolean)
     .join(' · ');
 }
@@ -158,7 +158,7 @@ export function CsvImportSheet(props: { cards: Card[]; collections: Collection[]
           {c.duplicate > 0 && (
             <section className="imp-section">
               <h3>Mahdolliset tuplat</h3>
-              <p className="muted small">Sama nimi, setti, numero, kieli ja kunto on jo sovelluksessa.</p>
+              <p className="muted small">Sama nimi, setti, numero, kieli, kunto ja tunniste on jo sovelluksessa.</p>
               <ul className="imp-list">
                 {byKind('duplicate').map((r) => {
                   const a = dupActions.get(r.line) ?? 'skip';
@@ -205,7 +205,7 @@ export function CsvImportSheet(props: { cards: Card[]; collections: Collection[]
                     <li key={r.line} className={`imp-row${excluded.has(r.line) ? ' off' : ''}`}>
                       <label className="imp-check">
                         <input type="checkbox" checked={!excluded.has(r.line)} onChange={() => toggle(r.line)} />
-                        <span className="card-name">{r.existing?.name}</span>
+                        {r.existing && <CardName card={r.existing} />}
                       </label>
                       <span className="card-sub">{describe(r.existing)}</span>
                       {pc && (

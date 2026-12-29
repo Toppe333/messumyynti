@@ -15,9 +15,10 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
 
 // ---------- Kortit ----------
 
-export function cleanCardInput(input: CardInput): CardInput {
+export function cleanCardInput(input: CardInput): CardInput & { tag: string } {
   return {
     ...input,
+    tag: (input.tag ?? '').trim(),
     name: input.name.trim(),
     set: input.set.trim(),
     number: input.number.trim(),
@@ -169,7 +170,7 @@ export async function recordSale(actualCents: number, now = Date.now()): Promise
       const c = cards[i];
       if (!c) short.push('(poistettu kortti)');
       else if (c.quantity < q) short.push(`${c.name} (varastossa ${c.quantity}, valittu ${q})`);
-      else items.push({ cardId: id, name: c.name, quantity: q, priceCents: c.priceCents });
+      else items.push({ cardId: id, name: c.name, ...(c.tag ? { tag: c.tag } : {}), quantity: q, priceCents: c.priceCents });
     });
     if (short.length) throw new SaleError(`Varasto ei riitä: ${short.join(', ')}`);
     for (const [i, [, q]] of entries.entries()) {

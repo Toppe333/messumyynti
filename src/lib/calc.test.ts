@@ -7,6 +7,8 @@ import {
   floorSummary,
   formatPercent,
   matchesSearch,
+  nextTag,
+  searchCards,
   mergeCollectionIntoSelection,
   selectionLines,
   selectionMatchesCollection,
@@ -120,5 +122,33 @@ describe('haku', () => {
     expect(matchesSearch(x, '#18')).toBe(true);
     expect(matchesSearch(x, 'pokemon')).toBe(true);
     expect(matchesSearch(x, 'mew')).toBe(false);
+  });
+});
+
+describe('oma tunniste', () => {
+  const ca = card({ name: 'Ditto (Charmander)', tag: 'a', number: '61' });
+  const cb = card({ name: 'Ditto (Charmander)', tag: 'b', number: '61' });
+  const pa = card({ name: 'Ditto (Pikachu)', tag: 'a', number: '63' });
+  const abra = card({ name: 'Abra', tag: '' });
+  const all = [ca, cb, pa, abra];
+  it('pelkkä tunniste näyttää vain sen tunnisteen kortit', () => {
+    expect(searchCards(all, 'a')).toEqual([ca, pa]);
+    expect(searchCards(all, 'B')).toEqual([cb]);
+  });
+  it('nimi + tunniste rajaa yhteen korttiin', () => {
+    expect(searchCards(all, 'charmander a')).toEqual([ca]);
+  });
+  it('muu haku toimii kuten ennen', () => {
+    expect(searchCards(all, 'ab')).toEqual([abra]);
+    expect(searchCards(all, '')).toEqual(all);
+  });
+  it('seuraava tunniste', () => {
+    expect(nextTag('a')).toBe('b');
+    expect(nextTag('C')).toBe('D');
+    expect(nextTag('9')).toBe('10');
+    expect(nextTag('09')).toBe('10');
+    expect(nextTag('z')).toBe('');
+    expect(nextTag('')).toBe('');
+    expect(nextTag('x1')).toBe('');
   });
 });

@@ -42,7 +42,7 @@ function Shell() {
           {loading ? (
             <p className="muted center">Ladataan…</p>
           ) : tab === 'cards' ? (
-            <CardsView cards={cards} selection={selection} onImport={() => setTab('settings')} />
+            <CardsView cards={cards} collections={collections} selection={selection} onImport={() => setTab('settings')} />
           ) : tab === 'collections' ? (
             <CollectionsView collections={collections} cardsById={cardsById} />
           ) : tab === 'sales' ? (

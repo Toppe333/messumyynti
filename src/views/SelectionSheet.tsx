@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MoneyInput, Sheet, Stepper, useToast } from '../components/ui';
+import { CardName, MoneyInput, Sheet, Stepper, useToast } from '../components/ui';
 import {
   compareOffer,
   floorSummary,
@@ -8,6 +8,7 @@ import {
   totalEstimate,
   countPieces,
   type SelectionLine,
+  displayName,
 } from '../lib/calc';
 import { formatEuro, formatEuroSigned, parseEuro, centsToInput } from '../lib/money';
 import { clearSelection, recordSale, saveCollection, setSelectedQuantity, setSelection, undoLastSale, SaleError } from '../lib/ops';
@@ -115,7 +116,7 @@ export function SelectionSheet(props: {
         </p>
         <MoneyInput label="Toteutunut hinta" value={actual} onChange={setActual} large autoFocus />
         {cents !== null && <Diff label="Arvio" reference={estimate} offer={cents} />}
-        {overStock.length > 0 && <p className="warn-box">Varasto ei riitä: {overStock.map((l) => l.card.name).join(', ')}. Korjaa määrät ensin.</p>}
+        {overStock.length > 0 && <p className="warn-box">Varasto ei riitä: {overStock.map((l) => displayName(l.card)).join(', ')}. Korjaa määrät ensin.</p>}
         <p className="muted small">Kirjaus vähentää varastoa ja tyhjentää valinnan. Viimeisimmän myynnin voi perua.</p>
       </Sheet>
     );
@@ -244,7 +245,7 @@ export function SelectionSheet(props: {
             {lines.map((l) => (
               <li key={l.card.id} className="sel-row">
                 <div className="sel-text">
-                  <span className="card-name">{l.card.name}</span>
+                  <CardName card={l.card} />
                   <span className="card-sub">
                     {[l.card.set, l.card.number && `#${l.card.number}`, l.card.condition].filter(Boolean).join(' · ')}
                   </span>

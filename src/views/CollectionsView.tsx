@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ConfirmButton, MoneyInput, Sheet, useToast } from '../components/ui';
+import { CardName, ConfirmButton, MoneyInput, Sheet, useToast } from '../components/ui';
 import { collectionShortages, collectionValue } from '../lib/calc';
 import { centsToInput, formatEuro, parseEuro } from '../lib/money';
 import { addCollectionToSelection, deleteCollection, updateCollection } from '../lib/ops';
@@ -124,7 +124,7 @@ function CollectionSheet(props: { collection: Collection; cardsById: Map<string,
           return (
             <li key={it.cardId} className="sel-row">
               <div className="sel-text">
-                <span className="card-name">{card ? card.name : '(poistettu kortti)'}</span>
+                {card ? <CardName card={card} /> : <span className="card-name">(poistettu kortti)</span>}
                 {card && (
                   <span className="card-sub">
                     {[card.set, card.number && `#${card.number}`, card.condition].filter(Boolean).join(' · ')} · {formatEuro(card.priceCents)}

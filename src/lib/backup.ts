@@ -35,6 +35,7 @@ function cardErrors(c: Record<string, unknown>, i: number): string[] {
   if (!isStr(c.id) || !c.id) e.push(`${at}: id puuttuu`);
   if (!isStr(c.name)) e.push(`${at}: nimi puuttuu`);
   for (const k of ['set', 'number', 'language', 'note']) if (!isStr(c[k])) e.push(`${at}: ${k} ei ole tekstiä`);
+  if (c.tag !== undefined && !isStr(c.tag)) e.push(`${at}: oma tunniste ei ole tekstiä`);
   if (!(CONDITIONS as readonly unknown[]).includes(c.condition)) e.push(`${at}: tuntematon kunto`);
   if (!isInt(c.priceCents)) e.push(`${at}: virheellinen hinta`);
   if (c.floorCents !== null && !isInt(c.floorCents)) e.push(`${at}: virheellinen alaraja`);
@@ -76,7 +77,8 @@ export function parseBackup(text: string): ParseResult {
   if (typeof sel !== 'object' || Array.isArray(sel) || !Object.values(sel).every((q) => isInt(q, 1)))
     errors.push('Valinta on virheellinen.');
   if (errors.length) return { ok: false, errors: errors.slice(0, 20).concat(errors.length > 20 ? [`…ja ${errors.length - 20} muuta`] : []) };
-  return { ok: true, backup: { ...(d as unknown as Backup), selection: sel as Selection } };
+  const cards = (d.cards as Card[]).map((c) => ({ ...c, tag: c.tag ?? '' }));
+  return { ok: true, backup: { ...(d as unknown as Backup), cards, selection: sel as Selection } };
 }
 
 export interface Counts {

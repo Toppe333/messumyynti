@@ -120,9 +120,9 @@ export function mergeCollectionIntoSelection(
 }
 
 /** Tunniste tuplien tunnistamiseen: nimi, setti, numero, kieli ja kunto. */
-export function cardKey(c: Pick<Card, 'name' | 'set' | 'number' | 'language' | 'condition'>): string {
+export function cardKey(c: Pick<Card, 'name' | 'set' | 'number' | 'language' | 'condition'> & { tag?: string }): string {
   const n = (s: string) => s.trim().toLocaleLowerCase('fi').replace(/\s+/g, ' ');
-  return [n(c.name), n(c.set), n(c.number), n(c.language), c.condition].join('|');
+  return [n(c.name), n(c.set), n(c.number), n(c.language), c.condition, n(c.tag ?? '')].join('|');
 }
 
 /** Haku: kaikkien sanojen pitää osua nimeen, settiin tai numeroon. Ääkköset ja aksentit ohitetaan. */
@@ -134,9 +134,42 @@ export function normalizeSearch(s: string): string {
     .trim();
 }
 
-export function matchesSearch(card: Card, query: string): boolean {
+/** Haku: jokaisen sanan pitää osua nimeen, settiin tai numeroon, tai olla täsmälleen kortin oma tunniste. */
+export function matchesSearch(card: Card, query: string, knownTags: Set<string> = new Set()): boolean {
   const q = normalizeSearch(query);
   if (!q) return true;
   const hay = normalizeSearch(`${card.name} ${card.set} ${card.number} #${card.number}`);
-  return q.split(/\s+/).every((t) => hay.includes(t));
+  const tag = normalizeSearch(card.tag ?? '');
+  return q.split(/\s+/).every((t) => {
+    if (tag !== '' && t === tag) return true;
+    // Yksimerkkinen sana, joka on jonkin kortin tunniste, rajaa vain tunnisteeseen ("charmander a").
+    if (t.length === 1 && knownTags.has(t)) return false;
+    return hay.includes(t);
+  });
+}
+
+/**
+ * Hae kortit. Jos koko haku on täsmälleen jonkin kortin oma tunniste (esim. "a"),
+ * näytetään vain kortit, joilla on se tunniste. Muuten tavallinen haku.
+ */
+export function searchCards(cards: Card[], query: string): Card[] {
+  const q = normalizeSearch(query);
+  if (!q) return cards;
+  const tags = new Set(cards.map((c) => normalizeSearch(c.tag ?? '')).filter(Boolean));
+  if (tags.has(q)) return cards.filter((c) => normalizeSearch(c.tag ?? '') === q);
+  return cards.filter((c) => matchesSearch(c, query, tags));
+}
+
+/** Kortin nimi tunnisteen kanssa: "Ditto (Charmander) [a]". */
+export function displayName(c: { name: string; tag?: string }): string {
+  return c.tag ? `${c.name} [${c.tag}]` : c.name;
+}
+
+/** Seuraava tunniste sarjassa: a → b, z → aa ei tueta (palauttaa tyhjän), 1 → 2, 09 → 10. */
+export function nextTag(tag: string): string {
+  const t = tag.trim();
+  if (/^\d+$/.test(t)) return String(Number(t) + 1).padStart(t.length, '0');
+  if (/^[a-y]$/.test(t)) return String.fromCharCode(t.charCodeAt(0) + 1);
+  if (/^[A-Y]$/.test(t)) return String.fromCharCode(t.charCodeAt(0) + 1);
+  return '';
 }

@@ -28,15 +28,15 @@ describe('CSV-jäsennys', () => {
 
 describe('CSV-vienti', () => {
   it('BOM, puolipisteet, CRLF ja pilkkudesimaalit', () => {
-    const csv = cardsToCsv([card({ id: 'x1', name: 'Ditto; holo', priceCents: 1250, floorCents: 1000, quantity: 2, note: 'Sanoi "moi"' })]);
-    expect(csv.startsWith('﻿id;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano\r\n')).toBe(true);
-    expect(csv).toContain('x1;"Ditto; holo";Base Set;');
+    const csv = cardsToCsv([card({ id: 'x1', tag: 'a', name: 'Ditto; holo', priceCents: 1250, floorCents: 1000, quantity: 2, note: 'Sanoi "moi"' })]);
+    expect(csv.startsWith('﻿id;tunniste;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano\r\n')).toBe(true);
+    expect(csv).toContain('x1;a;"Ditto; holo";Base Set;');
     expect(csv).toContain(';NM;12,50;10,00;2;"Sanoi ""moi"""\r\n');
   });
   it('vienti → tuonti on häviötön', async () => {
     const orig = [
       card({ id: 'r1', name: 'Mewtwo "GX"', note: 'rivi1\nrivi2', floorCents: null, priceCents: 5 }),
-      card({ id: 'r2', name: 'Ääkkönen', language: 'JP', condition: 'PO', quantity: 0 }),
+      card({ id: 'r2', tag: 'b2', name: 'Ääkkönen', language: 'JP', condition: 'PO', quantity: 0 }),
     ];
     const plan = planCsvImport(cardsToCsv(orig), []);
     expect(plan.counts.new).toBe(2);
@@ -92,6 +92,29 @@ describe('CSV-tuonnin suunnitelma', () => {
     const plan = planCsvImport('name;price;condition;outo\nDitto;5;nm;x', []);
     expect(plan.unknownColumns).toEqual(['outo']);
     expect(plan.rows[0]).toMatchObject({ kind: 'new', fields: { name: 'Ditto', priceCents: 500, condition: 'NM' } });
+  });
+});
+
+describe('oma tunniste', () => {
+  it('tuodaan CSV:stä, ja eri tunnisteella oleva samanlainen kortti ei ole tupla', async () => {
+    const plan1 = planCsvImport('tunniste;nimi;kunto;hinta\na;Ditto (Charmander);GD;14\nb;Ditto (Charmander);GD;14', []);
+    expect(plan1.counts.new).toBe(2);
+    await applyCsvImport(plan1);
+    expect((await db.cards.toArray()).map((c) => c.tag).sort()).toEqual(['a', 'b']);
+    const plan2 = planCsvImport('tunniste;nimi;kunto;hinta\na;Ditto (Charmander);GD;14\nc;Ditto (Charmander);GD;14', await db.cards.toArray());
+    expect(plan2.rows.map((r) => r.kind)).toEqual(['duplicate', 'new']);
+  });
+  it('vanha kortti ilman tunnistetta päivittyy tunnisteella', () => {
+    const old = { ...card({ id: 'o1' }) } as Partial<ReturnType<typeof card>>;
+    delete old.tag;
+    const plan = planCsvImport('id;tunniste\no1;a', [old as ReturnType<typeof card>]);
+    expect(plan.rows[0].changes).toEqual([{ field: 'tag', from: '', to: 'a' }]);
+  });
+  it('varmuuskopio ilman tunnisteita kelpaa ja saa tyhjät tunnisteet', () => {
+    const c = card({ id: 'z' }) as Partial<ReturnType<typeof card>>;
+    delete c.tag;
+    const r = parseBackup(JSON.stringify({ app: 'messumyynti', version: 1, exportedAt: '', cards: [c], collections: [], sales: [], selection: {} }));
+    expect(r.ok && r.backup.cards[0].tag).toBe('');
   });
 });
 

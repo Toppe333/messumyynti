@@ -1,4 +1,5 @@
 import { ConfirmButton, useToast } from '../components/ui';
+import { displayName } from '../lib/calc';
 import { dayTotals, sameLocalDay, undoLastSale } from '../lib/ops';
 import { formatEuro } from '../lib/money';
 import type { Sale } from '../lib/types';
@@ -61,7 +62,7 @@ export function SalesView(props: { sales: Sale[] }) {
                       <span className="sale-time">{timeFmt.format(s.time)}</span>
                       <span className="sale-actual">{formatEuro(s.actualCents)}</span>
                     </div>
-                    <div className="card-sub">{s.items.map((i) => (i.quantity > 1 ? `${i.quantity}× ${i.name}` : i.name)).join(', ')}</div>
+                    <div className="card-sub">{s.items.map((i) => (i.quantity > 1 ? `${i.quantity}× ${displayName(i)}` : displayName(i))).join(', ')}</div>
                     <div className="card-sub">
                       Arvio {formatEuro(s.estimateCents)}
                       {s.estimateCents > 0 && s.actualCents !== s.estimateCents && ` · ${s.actualCents > s.estimateCents ? '+' : '−'}${formatEuro(Math.abs(s.actualCents - s.estimateCents))}`}

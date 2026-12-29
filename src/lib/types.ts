@@ -4,6 +4,8 @@ export type Condition = (typeof CONDITIONS)[number];
 /** Rahasummat ovat aina sentteinä kokonaislukuina. */
 export interface Card {
   id: string;
+  /** Oma tunniste, esim. kortin tarran kirjain "a". Erottaa samanlaiset kortit toisistaan. */
+  tag: string;
   name: string;
   set: string;
   number: string;
@@ -33,6 +35,8 @@ export interface Collection {
 export interface SaleItem {
   cardId: string;
   name: string;
+  /** Oma tunniste myyntihetkellä (puuttuu vanhoista myynneistä). */
+  tag?: string;
   quantity: number;
   priceCents: number;
 }
@@ -53,4 +57,4 @@ export interface MetaRow {
   value: unknown;
 }
 
-export type CardInput = Omit<Card, 'id' | 'createdAt' | 'updatedAt'>;
+export type CardInput = Omit<Card, 'id' | 'createdAt' | 'updatedAt' | 'tag'> & { tag?: string };

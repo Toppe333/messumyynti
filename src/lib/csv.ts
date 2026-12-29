@@ -9,12 +9,15 @@ import { CONDITIONS, type Card, type Condition } from './types';
  *  - Rivi, jonka id löytyy sovelluksesta, päivittää kortin (vain tiedostossa olevat sarakkeet).
  *  - Rivi ilman id:tä (tai tuntemattomalla id:llä) lisätään uutena; silloin nimi, kunto ja hinta ovat pakollisia.
  */
-export const CSV_COLUMNS = ['id', 'nimi', 'setti', 'numero', 'kieli', 'kunto', 'hinta', 'alaraja', 'kpl', 'muistiinpano'] as const;
+export const CSV_COLUMNS = ['id', 'tunniste', 'nimi', 'setti', 'numero', 'kieli', 'kunto', 'hinta', 'alaraja', 'kpl', 'muistiinpano'] as const;
 /** Vain tuonnissa: rivit, joilla on sama kokoelman nimi, kootaan nimetyksi kokoelmaksi. */
 type Column = (typeof CSV_COLUMNS)[number] | 'kokoelma';
 
 const ALIASES: Record<string, Column> = {
   id: 'id',
+  tunniste: 'tunniste',
+  'oma tunniste': 'tunniste',
+  tag: 'tunniste',
   nimi: 'nimi',
   name: 'nimi',
   setti: 'setti',
@@ -53,7 +56,7 @@ export function cardsToCsv(cards: Card[]): string {
   const rows = [CSV_COLUMNS.join(';')];
   for (const c of cards) {
     rows.push(
-      [c.id, c.name, c.set, c.number, c.language, c.condition, centsToCsv(c.priceCents), centsToCsv(c.floorCents), String(c.quantity), c.note]
+      [c.id, c.tag ?? '', c.name, c.set, c.number, c.language, c.condition, centsToCsv(c.priceCents), centsToCsv(c.floorCents), String(c.quantity), c.note]
         .map(csvField)
         .join(';'),
     );
@@ -102,10 +105,11 @@ export function parseCsv(text: string, delimiter?: string): string[][] {
 
 // ---------- Tuonnin suunnitelma ----------
 
-export type CardFields = Pick<Card, 'name' | 'set' | 'number' | 'language' | 'condition' | 'priceCents' | 'floorCents' | 'quantity' | 'note'>;
+export type CardFields = Pick<Card, 'tag' | 'name' | 'set' | 'number' | 'language' | 'condition' | 'priceCents' | 'floorCents' | 'quantity' | 'note'>;
 type FieldName = keyof CardFields;
 
 export const FIELD_LABELS: Record<FieldName, string> = {
+  tag: 'oma tunniste',
   name: 'nimi',
   set: 'setti',
   number: 'numero',
@@ -118,6 +122,7 @@ export const FIELD_LABELS: Record<FieldName, string> = {
 };
 
 const COLUMN_TO_FIELD: Record<Exclude<Column, 'id' | 'kokoelma'>, FieldName> = {
+  tunniste: 'tag',
   nimi: 'name',
   setti: 'set',
   numero: 'number',
@@ -176,6 +181,7 @@ function parseRowFields(cols: (Column | null)[], cells: string[]): { id: string;
       case 'kokoelma':
         collection = raw;
         break;
+      case 'tunniste':
       case 'nimi':
       case 'setti':
       case 'numero':
@@ -261,7 +267,8 @@ export function planCsvImport(text: string, existingCards: Card[]): ImportPlan {
       }
       const changes: FieldChange[] = [];
       for (const key of Object.keys(fields) as FieldName[]) {
-        if (fields[key] !== existing[key]) changes.push({ field: key, from: existing[key], to: fields[key]! });
+        const from = key === 'tag' ? (existing.tag ?? '') : existing[key];
+        if (fields[key] !== from) changes.push({ field: key, from, to: fields[key]! });
       }
       plan.rows.push({ line, kind: changes.length ? 'update' : 'unchanged', id, fields, existing, changes, errors, ...col, collectionQty: fields.quantity ?? existing.quantity });
       return;
@@ -274,6 +281,7 @@ export function planCsvImport(text: string, existingCards: Card[]): ImportPlan {
       return;
     }
     const full: CardFields = {
+      tag: fields.tag ?? '',
       name: fields.name!,
       set: fields.set ?? '',
       number: fields.number ?? '',
