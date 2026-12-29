@@ -1,4 +1,4 @@
-import { cardKey } from './calc';
+import { cardKey, compareOffer } from './calc';
 import { db, newId } from './db';
 import { centsToCsv, parseEuro } from './money';
 import { CONDITIONS, type Card, type Condition } from './types';
@@ -289,6 +289,37 @@ export function planCsvImport(text: string, existingCards: Card[]): ImportPlan {
   });
   for (const r of plan.rows) counts[r.kind]++;
   return plan;
+}
+
+export interface PriceChange {
+  fromCents: number;
+  toCents: number;
+  diffCents: number;
+  /** Muutos prosentteina vanhasta hinnasta; null, jos vanha hinta oli 0. */
+  percent: number | null;
+}
+
+/** Päivitysrivin hinta-arvion muutos, tai null jos hinta ei muutu. */
+export function priceChange(row: PlanRow): PriceChange | null {
+  const ch = row.changes?.find((c) => c.field === 'priceCents');
+  if (!ch) return null;
+  const fromCents = ch.from as number;
+  const toCents = ch.to as number;
+  const { diffCents, percent } = compareOffer(fromCents, toCents);
+  return { fromCents, toCents, diffCents, percent };
+}
+
+/** Järjestä päivitysrivit suurimmasta hinnanmuutoksesta (euroina) alkaen. Rivit ilman hinnanmuutosta viimeisinä. */
+export function sortByPriceChange(rows: PlanRow[]): PlanRow[] {
+  return rows
+    .map((r, i) => ({ r, i, d: priceChange(r) }))
+    .sort((a, b) => {
+      if (a.d && b.d) return Math.abs(b.d.diffCents) - Math.abs(a.d.diffCents) || a.i - b.i;
+      if (a.d) return -1;
+      if (b.d) return 1;
+      return a.i - b.i;
+    })
+    .map((x) => x.r);
 }
 
 /** Kokoelmat, jotka tuonti luo tai joita se täydentää: nimi → rivien määrä. */

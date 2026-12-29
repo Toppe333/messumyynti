@@ -16,7 +16,9 @@ Versio 0.1.0 on julkaistu osoitteessa https://toppe333.github.io/messumyynti/ (r
 | JSON-varmuuskopio, CSV-vienti/tuonti, CSV:n liittäminen | ✅ |
 | PWA: manifest, kuvakkeet, service worker, offline | ✅ |
 | Julkaisu (GitHub Pages) | ✅ 29.12.2026 |
-| CSV-tuonnin kokoelma-sarake | ✅ paikallisesti, ei vielä julkaistu |
+| CSV-tuonnin kokoelma-sarake | ✅ |
+| Korttilistan leveyskorjaus (pitkät nimet) | ✅ |
+| Hintojen massapäivitys: muutos €/% suurin ensin, Valitse kaikki / Ei mitään | ✅ |
 
 Tarkistettu:
 - `npm test`: 50 testiä läpi. Kattaa summat, tarjousvertailun, varaston vähennyksen, myynnin perumisen sekä CSV- ja JSON-tuonnin ja -viennin.
@@ -120,6 +122,14 @@ Ditto;Fossil;3;EN;NM;40,00;30,00;1;
 Pikachu;Base Set;58;EN;EX;12,50;;2;
 ```
 
+### Hintojen massapäivitys ennen messuja
+
+1. Käyttäjä vie puhelimesta Asetukset → Vie kortit (CSV) ja siirtää tiedoston AirDropilla kansioon `Messumyynti-data/`.
+2. Claude hakee jokaiselle kortille ajantasaisen hinnan Cardmarketista kortin setin, numeron, kielen, kunnon ja reverse holo -tiedon perusteella. PriceCharting toimii vertailuna. Claude antaa käyttäjälle vertailutaulukon (vanha, uusi, ero), jossa suurimmat muutokset ovat ensin.
+3. Claude tekee tiedoston, jossa on vain sarakkeet `id;hinta`. Tuonti muuttaa pelkät hinnat. Esikatselu järjestää rivit suurimmasta euromuutoksesta alkaen, ja rivejä voi valita yksitellen tai kerralla.
+
+Cardmarket-haku: hae vain Claude in Chromessa, kun käyttäjä on kuitannut Cloudflare-tarkistuksen. Lataa sivut yksi kerrallaan tavallisina sivulatauksina, koska nopea fetch()-sivutus aiheuttaa eston. Tuotesivun osoite on muotoa `/en/Pokemon/Products/Singles/EX-Delta-Species/Ditto-DS61?language=1&minCondition=4&isReverseHolo=N`.
+
 ## Tunnetut rajoitukset ja riskit
 
 - **iPhonen tallennustila:** kotinäytön sovelluksella ja Safarilla on eri tallennustila. Kortit pitää syöttää kotinäytöltä avattuun sovellukseen.
@@ -150,7 +160,6 @@ Kumpikin toimii. Valinta riippuu siitä, saako koodi olla julkista.
 
 ## Seuraavat vaiheet
 
-1. Julkaise kokoelma-sarakkeen päivitys.
 2. Asenna sovellus iPhonen kotinäytölle ja testaa lentotilassa.
 3. Syötä tai tuo kortit ja tee ensimmäinen varmuuskopio.
 4. Käytä messuilla ja kirjaa havainnot tähän tiedostoon.

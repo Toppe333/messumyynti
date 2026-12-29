@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Sheet, useToast } from '../components/ui';
 import { countsOf, currentCounts, exportAll, importAll, type Backup, type Counts } from '../lib/backup';
-import { applyCsvImport, FIELD_LABELS, planCollections, planCsvImport, type DuplicateAction, type FieldChange, type ImportPlan, type PlanRow } from '../lib/csv';
+import { applyCsvImport, FIELD_LABELS, planCollections, planCsvImport, priceChange, sortByPriceChange, type DuplicateAction, type FieldChange, type ImportPlan, type PlanRow } from '../lib/csv';
 import { dateStamp, saveFile } from '../lib/files';
-import { formatEuro } from '../lib/money';
+import { formatEuro, formatEuroSigned } from '../lib/money';
+import { formatPercent } from '../lib/calc';
 import { setMeta } from '../lib/ops';
 import type { Card, Collection } from '../lib/types';
 
@@ -29,6 +30,17 @@ export function CsvImportSheet(props: { cards: Card[]; collections: Collection[]
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
   const [dupActions, setDupActions] = useState<Map<number, DuplicateAction>>(new Map());
   const toast = useToast();
+
+  /** Valitse tai poista kerralla kaikki osion rivit. */
+  const setAll = (lines: number[], include: boolean) =>
+    setExcluded((s) => {
+      const n = new Set(s);
+      for (const l of lines) {
+        if (include) n.delete(l);
+        else n.add(l);
+      }
+      return n;
+    });
 
   const toggle = (line: number) =>
     setExcluded((s) => {
@@ -115,7 +127,7 @@ export function CsvImportSheet(props: { cards: Card[]; collections: Collection[]
       ) : (
         <>
           <div className="chips">
-            <span className="chip chip-new">{c.new} {c.new === 1 ? 'uusi' : 'uutta'}</span>
+            {c.new > 0 && <span className="chip chip-new">{c.new} {c.new === 1 ? 'uusi' : 'uutta'}</span>}
             {c.update > 0 && <span className="chip chip-update">{c.update} päivittyy</span>}
             {c.duplicate > 0 && <span className="chip chip-warn">{c.duplicate === 1 ? '1 mahdollinen tupla' : `${c.duplicate} mahdollista tuplaa`}</span>}
             {c.error > 0 && <span className="chip chip-error">{c.error === 1 ? '1 virheellinen' : `${c.error} virheellistä`}</span>}
@@ -179,28 +191,46 @@ export function CsvImportSheet(props: { cards: Card[]; collections: Collection[]
 
           {c.update > 0 && (
             <section className="imp-section">
-              <h3>Päivittyvät kortit</h3>
+              <SectionHead
+                title="Päivittyvät kortit"
+                rows={byKind('update')}
+                excluded={excluded}
+                onAll={setAll}
+                hint={byKind('update').some((r) => priceChange(r)) ? 'Suurin hinnanmuutos ensin.' : undefined}
+              />
               <ul className="imp-list">
-                {byKind('update').map((r) => (
-                  <li key={r.line} className={`imp-row${excluded.has(r.line) ? ' off' : ''}`}>
-                    <label className="imp-check">
-                      <input type="checkbox" checked={!excluded.has(r.line)} onChange={() => toggle(r.line)} />
-                      <span className="card-name">{r.existing?.name}</span>
-                    </label>
-                    {r.changes!.map((ch) => (
-                      <span key={ch.field} className="card-sub">
-                        {FIELD_LABELS[ch.field]}: {fmtValue(ch.field, ch.from)} → <strong>{fmtValue(ch.field, ch.to)}</strong>
-                      </span>
-                    ))}
-                  </li>
-                ))}
+                {sortByPriceChange(byKind('update')).map((r) => {
+                  const pc = priceChange(r);
+                  return (
+                    <li key={r.line} className={`imp-row${excluded.has(r.line) ? ' off' : ''}`}>
+                      <label className="imp-check">
+                        <input type="checkbox" checked={!excluded.has(r.line)} onChange={() => toggle(r.line)} />
+                        <span className="card-name">{r.existing?.name}</span>
+                      </label>
+                      <span className="card-sub">{describe(r.existing)}</span>
+                      {pc && (
+                        <span className={`price-change ${pc.diffCents < 0 ? 'neg' : 'pos'}`}>
+                          {formatEuro(pc.fromCents)} → <strong>{formatEuro(pc.toCents)}</strong> ({formatEuroSigned(pc.diffCents)}
+                          {pc.percent !== null && `, ${formatPercent(pc.percent)}`})
+                        </span>
+                      )}
+                      {r.changes!
+                        .filter((ch) => ch.field !== 'priceCents')
+                        .map((ch) => (
+                          <span key={ch.field} className="card-sub">
+                            {FIELD_LABELS[ch.field]}: {fmtValue(ch.field, ch.from)} → <strong>{fmtValue(ch.field, ch.to)}</strong>
+                          </span>
+                        ))}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           )}
 
           {c.new > 0 && (
             <section className="imp-section">
-              <h3>Uudet kortit</h3>
+              <SectionHead title="Uudet kortit" rows={byKind('new')} excluded={excluded} onAll={setAll} />
               <ul className="imp-list">
                 {byKind('new').map((r) => (
                   <li key={r.line} className={`imp-row${excluded.has(r.line) ? ' off' : ''}`}>
@@ -217,6 +247,27 @@ export function CsvImportSheet(props: { cards: Card[]; collections: Collection[]
         </>
       )}
     </Sheet>
+  );
+}
+
+function SectionHead(props: { title: string; rows: PlanRow[]; excluded: Set<number>; onAll: (lines: number[], include: boolean) => void; hint?: string }) {
+  const lines = props.rows.map((r) => r.line);
+  const chosen = lines.filter((l) => !props.excluded.has(l)).length;
+  return (
+    <div className="imp-head">
+      <h3>
+        {props.title} <span className="muted">({chosen}/{lines.length} valittu)</span>
+      </h3>
+      {props.hint && <p className="muted small">{props.hint}</p>}
+      <div className="btn-row">
+        <button type="button" className="btn btn-secondary btn-grow" disabled={chosen === lines.length} onClick={() => props.onAll(lines, true)}>
+          Valitse kaikki
+        </button>
+        <button type="button" className="btn btn-secondary btn-grow" disabled={chosen === 0} onClick={() => props.onAll(lines, false)}>
+          Ei mitään
+        </button>
+      </div>
+    </div>
   );
 }
 

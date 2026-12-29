@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, useFreshDb } from './db';
 import { addCard, getSelection, recordSale, saveCollection, setSelection } from './ops';
-import { applyCsvImport, cardsToCsv, parseCsv, planCollections, planCsvImport } from './csv';
+import { applyCsvImport, cardsToCsv, parseCsv, planCollections, planCsvImport, priceChange, sortByPriceChange } from './csv';
 import { countsOf, currentCounts, exportAll, importAll, parseBackup } from './backup';
 import { card } from '../test/fixtures';
 
@@ -92,6 +92,31 @@ describe('CSV-tuonnin suunnitelma', () => {
     const plan = planCsvImport('name;price;condition;outo\nDitto;5;nm;x', []);
     expect(plan.unknownColumns).toEqual(['outo']);
     expect(plan.rows[0]).toMatchObject({ kind: 'new', fields: { name: 'Ditto', priceCents: 500, condition: 'NM' } });
+  });
+});
+
+describe('hintojen massapäivitys', () => {
+  it('laskee muutoksen ja järjestää suurimman euromuutoksen ensin', () => {
+    const existing = [
+      card({ id: 'a', priceCents: 2000 }),
+      card({ id: 'b', priceCents: 10000 }),
+      card({ id: 'c', priceCents: 1000, note: 'x' }),
+      card({ id: 'd', priceCents: 0 }),
+    ];
+    const plan = planCsvImport('id;hinta;muistiinpano\na;25;\nb;80;\nc;10;uusi\nd;5;', existing);
+    const upd = plan.rows.filter((r) => r.kind === 'update');
+    expect(priceChange(upd[0])).toEqual({ fromCents: 2000, toCents: 2500, diffCents: 500, percent: 25 });
+    expect(priceChange(upd[1])).toEqual({ fromCents: 10000, toCents: 8000, diffCents: -2000, percent: -20 });
+    expect(priceChange(upd[2])).toBeNull();
+    expect(priceChange(upd[3])!.percent).toBeNull();
+    expect(sortByPriceChange(upd).map((r) => r.id)).toEqual(['b', 'a', 'd', 'c']);
+  });
+  it('pelkkä id;hinta-tiedosto ei koske muihin kenttiin', async () => {
+    const a = await addCard({ name: 'Ditto', set: 'Delta', number: '35', language: 'EN', condition: 'GD', priceCents: 2300, floorCents: 2000, quantity: 1, note: 'oma muistiinpano' });
+    const plan = planCsvImport(`id;hinta\n${a.id};26,50`, await db.cards.toArray());
+    await applyCsvImport(plan);
+    const after = (await db.cards.get(a.id))!;
+    expect(after).toMatchObject({ priceCents: 2650, floorCents: 2000, condition: 'GD', note: 'oma muistiinpano', quantity: 1 });
   });
 });
 
