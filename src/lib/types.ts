@@ -17,6 +17,19 @@ export interface Card {
   note: string;
   createdAt: number;
   updatedAt: number;
+  // Markkinahinta (Clauden haku Cardmarketista, tuodaan CSV:llä). Puuttuu korteilta, joille sitä ei ole haettu.
+  /** Kunto, jolle markkinahinta haettiin. */
+  marketCondition?: string;
+  marketLowCents?: number | null;
+  marketHighCents?: number | null;
+  marketMeanCents?: number | null;
+  marketMedianCents?: number | null;
+  /** Montako tarjousta laskennassa oli (poikkeavat poistettu). */
+  marketCount?: number | null;
+  /** Hakupäivä muodossa VVVV-KK-PP. */
+  marketDate?: string;
+  cardmarketUrl?: string;
+  pricechartingUrl?: string;
 }
 
 export interface CollectionItem {

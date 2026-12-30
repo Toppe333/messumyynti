@@ -19,6 +19,8 @@ Versio 0.1.0 on julkaistu osoitteessa https://toppe333.github.io/messumyynti/ (r
 | CSV-tuonnin kokoelma-sarake | ✅ |
 | Oma tunniste (tarran kirjain) kortille: merkki listassa, haku, CSV-sarake | ✅ |
 | Kokoelmasuodatin korttilistaan | ✅ |
+| Markkinahinta (haarukka, ka, mediaani, otos, kunto, pvm) ja linkit Cardmarketiin ja PriceChartingiin | ✅ |
+| Kortin pysyvä id näkyy pienenä muokkauslomakkeen alalaidassa | ✅ |
 | Korttilistan leveyskorjaus (pitkät nimet) | ✅ |
 | Hintojen massapäivitys: muutos €/% suurin ensin, Valitse kaikki / Ei mitään | ✅ |
 
@@ -95,7 +97,7 @@ Käyttäjä lisää kortteja itse sovelluksessa. Lisäksi hän voi pyytää Clau
 - Ensimmäinen rivi on otsikko. Sarakkeet tunnistetaan nimestä, joten järjestys on vapaa ja sarakkeita voi jättää pois.
 
 ```
-id;tunniste;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano
+id;tunniste;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano;markkina_kunto;markkina_min;markkina_max;markkina_ka;markkina_mediaani;markkina_otos;markkina_pvm;cardmarket;pricecharting
 ```
 
 | Sarake | Merkitys | Uudella rivillä |
@@ -108,6 +110,11 @@ id;tunniste;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano
 | hinta | Hinta-arvio euroina, `12,50` tai `12.50` | pakollinen |
 | alaraja | Alarajahinta euroina, tyhjä = ei alarajaa | valinnainen |
 | kpl | Kappalemäärä, kokonaisluku | valinnainen, oletus 1 |
+| markkina_kunto | Kunto, jolle markkinahinta haettiin. Lomake varoittaa, jos kortin kunto on myöhemmin eri. | tyhjä |
+| markkina_min, markkina_max, markkina_ka, markkina_mediaani | Tarjousten haarukka, keskiarvo ja mediaani euroina poikkeavien poiston jälkeen. Tyhjä poistaa arvon. | tyhjä |
+| markkina_otos | Montako tarjousta laskennassa oli. | tyhjä |
+| markkina_pvm | Hakupäivä, 30.12.2026 tai 2026-12-30. | tyhjä |
+| cardmarket, pricecharting | Linkit kortin sivuille. Vain https://-linkit hyväksytään. | tyhjä |
 | kokoelma | Vain tuonnissa: samannimiset rivit kootaan kokoelmaksi rivien kappalemäärillä. Jos samanniminen kokoelma on jo olemassa, sitä täydennetään. | valinnainen |
 
 Sallitut englanninkieliset otsikot: name, set, number, language, condition, price, floor, quantity, note, collection.
@@ -126,6 +133,18 @@ nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano
 Ditto;Fossil;3;EN;NM;40,00;30,00;1;
 Pikachu;Base Set;58;EN;EX;12,50;;2;
 ```
+
+### Markkinahinnan haku (Claude)
+
+Markkinahinta tallennetaan erilleen omasta hinta-arviosta. Tuonti ei muuta hinta-arviota, ellei tiedostossa ole hinta-saraketta. Lomakkeessa näkyy haarukka, keskiarvo, mediaani, oman arvion ero mediaaniin ja painike "Käytä mediaania hinta-arviona".
+
+Sovittu menetelmä (30.12.2026):
+1. Lähtötieto on sovelluksen CSV-vienti. Jokainen rivi haetaan omana korttinaan, ja id säilytetään.
+2. Cardmarketin tuotesivu: setti, numero ja reverse holo -tieto. Suodattimet: kortin kieli (`language=1` = englanti) ja `isReverseHolo=Y/N`.
+3. Mukaan otetaan **vain täsmälleen kortin kuntoiset tarjoukset** (EX-kortille vain EX, ei NM:ää). Cardmarketin `minCondition` on "vähintään"-suodatin, joten kunto tarkistetaan jokaiselta tarjousriviltä.
+4. Poikkeavat poistetaan Tukeyn säännöllä (yli 1,5 × IQR kvartiilien ulkopuolella). Alle neljästä tarjouksesta ei poisteta mitään. Laskenta on tiedostossa `src/lib/market.ts` (`marketStats`), ja sitä käytetään myös hakuun.
+5. Palautetaan haarukka, keskiarvo, mediaani, otos, kunto, päivämäärä sekä linkit Cardmarketiin ja PriceChartingiin. Tiedostossa on id ja markkinasarakkeet, ei muita sarakkeita.
+6. Jos sopivia tarjouksia ei löydy, markkinasarakkeet jätetään tyhjiksi ja syy kerrotaan käyttäjälle.
 
 ### Hintojen massapäivitys ennen messuja
 

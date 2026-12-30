@@ -1,4 +1,5 @@
 import { cardKey, compareOffer } from './calc';
+import { parseDate, safeUrl } from './market';
 import { db, newId } from './db';
 import { centsToCsv, parseEuro } from './money';
 import { CONDITIONS, type Card, type Condition } from './types';
@@ -9,7 +10,28 @@ import { CONDITIONS, type Card, type Condition } from './types';
  *  - Rivi, jonka id löytyy sovelluksesta, päivittää kortin (vain tiedostossa olevat sarakkeet).
  *  - Rivi ilman id:tä (tai tuntemattomalla id:llä) lisätään uutena; silloin nimi, kunto ja hinta ovat pakollisia.
  */
-export const CSV_COLUMNS = ['id', 'tunniste', 'nimi', 'setti', 'numero', 'kieli', 'kunto', 'hinta', 'alaraja', 'kpl', 'muistiinpano'] as const;
+export const CSV_COLUMNS = [
+  'id',
+  'tunniste',
+  'nimi',
+  'setti',
+  'numero',
+  'kieli',
+  'kunto',
+  'hinta',
+  'alaraja',
+  'kpl',
+  'muistiinpano',
+  'markkina_kunto',
+  'markkina_min',
+  'markkina_max',
+  'markkina_ka',
+  'markkina_mediaani',
+  'markkina_otos',
+  'markkina_pvm',
+  'cardmarket',
+  'pricecharting',
+] as const;
 /** Vain tuonnissa: rivit, joilla on sama kokoelman nimi, kootaan nimetyksi kokoelmaksi. */
 type Column = (typeof CSV_COLUMNS)[number] | 'kokoelma';
 
@@ -44,6 +66,25 @@ const ALIASES: Record<string, Column> = {
   note: 'muistiinpano',
   kokoelma: 'kokoelma',
   collection: 'kokoelma',
+  markkina_kunto: 'markkina_kunto',
+  market_condition: 'markkina_kunto',
+  markkina_min: 'markkina_min',
+  market_low: 'markkina_min',
+  markkina_max: 'markkina_max',
+  market_high: 'markkina_max',
+  markkina_ka: 'markkina_ka',
+  markkina_keskiarvo: 'markkina_ka',
+  market_mean: 'markkina_ka',
+  markkina_mediaani: 'markkina_mediaani',
+  market_median: 'markkina_mediaani',
+  markkina_otos: 'markkina_otos',
+  market_count: 'markkina_otos',
+  markkina_pvm: 'markkina_pvm',
+  market_date: 'markkina_pvm',
+  cardmarket: 'cardmarket',
+  cardmarket_url: 'cardmarket',
+  pricecharting: 'pricecharting',
+  pricecharting_url: 'pricecharting',
 };
 
 // ---------- Vienti ----------
@@ -56,7 +97,28 @@ export function cardsToCsv(cards: Card[]): string {
   const rows = [CSV_COLUMNS.join(';')];
   for (const c of cards) {
     rows.push(
-      [c.id, c.tag ?? '', c.name, c.set, c.number, c.language, c.condition, centsToCsv(c.priceCents), centsToCsv(c.floorCents), String(c.quantity), c.note]
+      [
+        c.id,
+        c.tag ?? '',
+        c.name,
+        c.set,
+        c.number,
+        c.language,
+        c.condition,
+        centsToCsv(c.priceCents),
+        centsToCsv(c.floorCents),
+        String(c.quantity),
+        c.note,
+        c.marketCondition ?? '',
+        centsToCsv(c.marketLowCents ?? null),
+        centsToCsv(c.marketHighCents ?? null),
+        centsToCsv(c.marketMeanCents ?? null),
+        centsToCsv(c.marketMedianCents ?? null),
+        c.marketCount == null ? '' : String(c.marketCount),
+        c.marketDate ?? '',
+        c.cardmarketUrl ?? '',
+        c.pricechartingUrl ?? '',
+      ]
         .map(csvField)
         .join(';'),
     );
@@ -105,8 +167,32 @@ export function parseCsv(text: string, delimiter?: string): string[][] {
 
 // ---------- Tuonnin suunnitelma ----------
 
-export type CardFields = Pick<Card, 'tag' | 'name' | 'set' | 'number' | 'language' | 'condition' | 'priceCents' | 'floorCents' | 'quantity' | 'note'>;
+export const MARKET_FIELDS = [
+  'marketCondition',
+  'marketLowCents',
+  'marketHighCents',
+  'marketMeanCents',
+  'marketMedianCents',
+  'marketCount',
+  'marketDate',
+] as const;
+export const LINK_FIELDS = ['cardmarketUrl', 'pricechartingUrl'] as const;
+type MarketField = (typeof MARKET_FIELDS)[number] | (typeof LINK_FIELDS)[number];
+
+export type CardFields = Pick<Card, 'tag' | 'name' | 'set' | 'number' | 'language' | 'condition' | 'priceCents' | 'floorCents' | 'quantity' | 'note'> &
+  Required<Pick<Card, MarketField>>;
 type FieldName = keyof CardFields;
+
+const TEXT_DEFAULT = new Set<FieldName>(['tag', 'marketCondition', 'marketDate', 'cardmarketUrl', 'pricechartingUrl']);
+const NULL_DEFAULT = new Set<FieldName>(['marketLowCents', 'marketHighCents', 'marketMeanCents', 'marketMedianCents', 'marketCount']);
+
+/** Kortin kentän arvo; vanhoilta korteilta puuttuvat kentät tulkitaan tyhjiksi. */
+function currentValue(c: Card, key: FieldName): CardFields[FieldName] {
+  const v = (c as unknown as Record<string, unknown>)[key];
+  if (v === undefined && TEXT_DEFAULT.has(key)) return '';
+  if (v === undefined && NULL_DEFAULT.has(key)) return null;
+  return v as CardFields[FieldName];
+}
 
 export const FIELD_LABELS: Record<FieldName, string> = {
   tag: 'oma tunniste',
@@ -119,6 +205,15 @@ export const FIELD_LABELS: Record<FieldName, string> = {
   floorCents: 'alaraja',
   quantity: 'kpl',
   note: 'muistiinpano',
+  marketCondition: 'markkinahinnan kunto',
+  marketLowCents: 'markkina min',
+  marketHighCents: 'markkina max',
+  marketMeanCents: 'markkina ka',
+  marketMedianCents: 'markkina mediaani',
+  marketCount: 'markkina otos',
+  marketDate: 'markkina pvm',
+  cardmarketUrl: 'Cardmarket-linkki',
+  pricechartingUrl: 'PriceCharting-linkki',
 };
 
 const COLUMN_TO_FIELD: Record<Exclude<Column, 'id' | 'kokoelma'>, FieldName> = {
@@ -132,6 +227,15 @@ const COLUMN_TO_FIELD: Record<Exclude<Column, 'id' | 'kokoelma'>, FieldName> = {
   alaraja: 'floorCents',
   kpl: 'quantity',
   muistiinpano: 'note',
+  markkina_kunto: 'marketCondition',
+  markkina_min: 'marketLowCents',
+  markkina_max: 'marketHighCents',
+  markkina_ka: 'marketMeanCents',
+  markkina_mediaani: 'marketMedianCents',
+  markkina_otos: 'marketCount',
+  markkina_pvm: 'marketDate',
+  cardmarket: 'cardmarketUrl',
+  pricecharting: 'pricechartingUrl',
 };
 
 export interface FieldChange {
@@ -219,6 +323,54 @@ function parseRowFields(cols: (Column | null)[], cells: string[]): { id: string;
         else fields.quantity = Number(raw);
         break;
       }
+      case 'markkina_kunto': {
+        const k = raw.toUpperCase();
+        if (raw === '' || (CONDITIONS as readonly string[]).includes(k)) fields.marketCondition = k;
+        else errors.push(`Tuntematon markkinahinnan kunto "${raw}"`);
+        break;
+      }
+      case 'markkina_min':
+      case 'markkina_max':
+      case 'markkina_ka':
+      case 'markkina_mediaani': {
+        const key = COLUMN_TO_FIELD[col] as 'marketLowCents';
+        if (raw === '') {
+          fields[key] = null;
+          break;
+        }
+        const v = parseEuro(raw);
+        if (v === null) errors.push(`Virheellinen summa sarakkeessa ${col}: "${raw}"`);
+        else fields[key] = v;
+        break;
+      }
+      case 'markkina_otos': {
+        if (raw === '') fields.marketCount = null;
+        else if (!/^\d+$/.test(raw)) errors.push(`Virheellinen otos "${raw}"`);
+        else fields.marketCount = Number(raw);
+        break;
+      }
+      case 'markkina_pvm': {
+        if (raw === '') {
+          fields.marketDate = '';
+          break;
+        }
+        const d = parseDate(raw);
+        if (d === null) errors.push(`Virheellinen päivämäärä "${raw}" (muoto 30.12.2026 tai 2026-12-30)`);
+        else fields.marketDate = d;
+        break;
+      }
+      case 'cardmarket':
+      case 'pricecharting': {
+        const key = COLUMN_TO_FIELD[col] as 'cardmarketUrl';
+        if (raw === '') {
+          fields[key] = '';
+          break;
+        }
+        const u = safeUrl(raw);
+        if (u === null) errors.push(`Linkin pitää alkaa https:// (${col})`);
+        else fields[key] = u;
+        break;
+      }
     }
   });
   return { id, collection, fields, errors };
@@ -267,7 +419,7 @@ export function planCsvImport(text: string, existingCards: Card[]): ImportPlan {
       }
       const changes: FieldChange[] = [];
       for (const key of Object.keys(fields) as FieldName[]) {
-        const from = key === 'tag' ? (existing.tag ?? '') : existing[key];
+        const from = currentValue(existing, key);
         if (fields[key] !== from) changes.push({ field: key, from, to: fields[key]! });
       }
       plan.rows.push({ line, kind: changes.length ? 'update' : 'unchanged', id, fields, existing, changes, errors, ...col, collectionQty: fields.quantity ?? existing.quantity });
@@ -291,6 +443,15 @@ export function planCsvImport(text: string, existingCards: Card[]): ImportPlan {
       floorCents: fields.floorCents ?? null,
       quantity: fields.quantity ?? 1,
       note: fields.note ?? '',
+      marketCondition: fields.marketCondition ?? '',
+      marketLowCents: fields.marketLowCents ?? null,
+      marketHighCents: fields.marketHighCents ?? null,
+      marketMeanCents: fields.marketMeanCents ?? null,
+      marketMedianCents: fields.marketMedianCents ?? null,
+      marketCount: fields.marketCount ?? null,
+      marketDate: fields.marketDate ?? '',
+      cardmarketUrl: fields.cardmarketUrl ?? '',
+      pricechartingUrl: fields.pricechartingUrl ?? '',
     };
     const dup = byKey.get(cardKey(full));
     plan.rows.push({ line, kind: dup ? 'duplicate' : 'new', id: id || newId(), fields: full, existing: dup, errors, ...col, collectionQty: full.quantity });

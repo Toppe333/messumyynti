@@ -1,3 +1,4 @@
+import { safeUrl } from './market';
 import { db } from './db';
 import { CONDITIONS, type Card, type Collection, type Sale, type Selection } from './types';
 
@@ -36,6 +37,11 @@ function cardErrors(c: Record<string, unknown>, i: number): string[] {
   if (!isStr(c.name)) e.push(`${at}: nimi puuttuu`);
   for (const k of ['set', 'number', 'language', 'note']) if (!isStr(c[k])) e.push(`${at}: ${k} ei ole tekstiä`);
   if (c.tag !== undefined && !isStr(c.tag)) e.push(`${at}: oma tunniste ei ole tekstiä`);
+  for (const k of ['marketCondition', 'marketDate', 'cardmarketUrl', 'pricechartingUrl'])
+    if (c[k] !== undefined && !isStr(c[k])) e.push(`${at}: ${k} ei ole tekstiä`);
+  for (const k of ['marketLowCents', 'marketHighCents', 'marketMeanCents', 'marketMedianCents', 'marketCount'])
+    if (c[k] !== undefined && c[k] !== null && !isInt(c[k])) e.push(`${at}: ${k} ei ole kokonaisluku`);
+  for (const k of ['cardmarketUrl', 'pricechartingUrl']) if (isStr(c[k]) && c[k] !== '' && !safeUrl(c[k] as string)) e.push(`${at}: ${k} ei ole https-linkki`);
   if (!(CONDITIONS as readonly unknown[]).includes(c.condition)) e.push(`${at}: tuntematon kunto`);
   if (!isInt(c.priceCents)) e.push(`${at}: virheellinen hinta`);
   if (c.floorCents !== null && !isInt(c.floorCents)) e.push(`${at}: virheellinen alaraja`);

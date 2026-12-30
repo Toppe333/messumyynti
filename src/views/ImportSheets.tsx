@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CardName, Sheet, useToast } from '../components/ui';
 import { countsOf, currentCounts, exportAll, importAll, type Backup, type Counts } from '../lib/backup';
-import { applyCsvImport, FIELD_LABELS, planCollections, planCsvImport, priceChange, sortByPriceChange, type DuplicateAction, type FieldChange, type ImportPlan, type PlanRow } from '../lib/csv';
+import { applyCsvImport, FIELD_LABELS, LINK_FIELDS, MARKET_FIELDS, planCollections, planCsvImport, priceChange, sortByPriceChange, type DuplicateAction, type FieldChange, type ImportPlan, type PlanRow } from '../lib/csv';
 import { dateStamp, saveFile } from '../lib/files';
 import { formatEuro, formatEuroSigned } from '../lib/money';
 import { formatPercent } from '../lib/calc';
+import { marketSummary, priceVsMedian } from '../lib/market';
 import { setMeta } from '../lib/ops';
 import type { Card, Collection } from '../lib/types';
 
@@ -19,6 +20,32 @@ function describe(f: PlanRow['fields']): string {
   return [f.tag && `tunniste ${f.tag}`, f.set, f.number && `#${f.number}`, f.language, f.condition, f.priceCents !== undefined && formatEuro(f.priceCents), f.quantity !== undefined && `${f.quantity} kpl`]
     .filter(Boolean)
     .join(' · ');
+}
+
+const GROUPED = new Set<string>([...MARKET_FIELDS, ...LINK_FIELDS]);
+
+/** Markkinahinnan ja linkkien muutos yhtenä rivinä. */
+function MarketChange(props: { row: PlanRow }) {
+  const r = props.row;
+  const changed = new Set(r.changes?.map((c) => c.field));
+  const marketChanged = MARKET_FIELDS.some((f) => changed.has(f));
+  const linksChanged = LINK_FIELDS.some((f) => changed.has(f));
+  if (!r.existing || (!marketChanged && !linksChanged)) return null;
+  const merged = { ...r.existing, ...r.fields };
+  const summary = marketSummary(merged);
+  const vs = priceVsMedian(merged.priceCents, merged.marketMedianCents);
+  const links = [merged.cardmarketUrl && 'Cardmarket', merged.pricechartingUrl && 'PriceCharting'].filter(Boolean);
+  return (
+    <>
+      {marketChanged && (
+        <span className="card-sub">
+          Markkinahinta: <strong>{summary || 'poistetaan'}</strong>
+        </span>
+      )}
+      {marketChanged && vs && <span className="card-sub">Hinta-arviosi {formatEuro(merged.priceCents)} on {vs.text}</span>}
+      {linksChanged && <span className="card-sub">Linkit: {links.length ? links.join(', ') : 'poistetaan'}</span>}
+    </>
+  );
 }
 
 // ---------- CSV-tuonti (tiedosto tai liitetty teksti) ----------
@@ -207,15 +234,16 @@ export function CsvImportSheet(props: { cards: Card[]; collections: Collection[]
                         <input type="checkbox" checked={!excluded.has(r.line)} onChange={() => toggle(r.line)} />
                         {r.existing && <CardName card={r.existing} />}
                       </label>
-                      <span className="card-sub">{describe(r.existing)}</span>
+                      <span className="card-sub">{describe(r.existing && { ...r.existing, tag: '' })}</span>
                       {pc && (
                         <span className={`price-change ${pc.diffCents < 0 ? 'neg' : 'pos'}`}>
                           {formatEuro(pc.fromCents)} → <strong>{formatEuro(pc.toCents)}</strong> ({formatEuroSigned(pc.diffCents)}
                           {pc.percent !== null && `, ${formatPercent(pc.percent)}`})
                         </span>
                       )}
+                      <MarketChange row={r} />
                       {r.changes!
-                        .filter((ch) => ch.field !== 'priceCents')
+                        .filter((ch) => ch.field !== 'priceCents' && !GROUPED.has(ch.field))
                         .map((ch) => (
                           <span key={ch.field} className="card-sub">
                             {FIELD_LABELS[ch.field]}: {fmtValue(ch.field, ch.from)} → <strong>{fmtValue(ch.field, ch.to)}</strong>

@@ -1099,6 +1099,62 @@ code {
   font-size: 15px;
 }
 
+.market-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.market-box p {
+  margin: 0;
+}
+
+.market-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.market-head .label {
+  margin: 0;
+}
+
+.market-range {
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.market-stats {
+  display: flex;
+  gap: 16px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+a.btn {
+  text-decoration: none;
+}
+
+.market-link {
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
+.card-id {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--muted);
+  opacity: 0.7;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 .imp-head {
   display: flex;
   flex-direction: column;

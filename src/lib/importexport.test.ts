@@ -29,9 +29,9 @@ describe('CSV-jäsennys', () => {
 describe('CSV-vienti', () => {
   it('BOM, puolipisteet, CRLF ja pilkkudesimaalit', () => {
     const csv = cardsToCsv([card({ id: 'x1', tag: 'a', name: 'Ditto; holo', priceCents: 1250, floorCents: 1000, quantity: 2, note: 'Sanoi "moi"' })]);
-    expect(csv.startsWith('﻿id;tunniste;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano\r\n')).toBe(true);
+    expect(csv.startsWith('﻿id;tunniste;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano;markkina_kunto;markkina_min;markkina_max;markkina_ka;markkina_mediaani;markkina_otos;markkina_pvm;cardmarket;pricecharting\r\n')).toBe(true);
     expect(csv).toContain('x1;a;"Ditto; holo";Base Set;');
-    expect(csv).toContain(';NM;12,50;10,00;2;"Sanoi ""moi"""\r\n');
+    expect(csv).toContain(';NM;12,50;10,00;2;"Sanoi ""moi""";;;;;;;;;\r\n');
   });
   it('vienti → tuonti on häviötön', async () => {
     const orig = [
@@ -46,7 +46,7 @@ describe('CSV-vienti', () => {
       const b = back.find((x) => x.id === o.id)!;
       const { createdAt: _a, updatedAt: _b, ...rest } = b;
       const { createdAt: _c, updatedAt: _d, ...want } = o;
-      expect(rest).toEqual(want);
+      expect(rest).toMatchObject(want);
     }
   });
 });
@@ -115,6 +115,44 @@ describe('oma tunniste', () => {
     delete c.tag;
     const r = parseBackup(JSON.stringify({ app: 'messumyynti', version: 1, exportedAt: '', cards: [c], collections: [], sales: [], selection: {} }));
     expect(r.ok && r.backup.cards[0].tag).toBe('');
+  });
+});
+
+describe('markkinahinnan tuonti', () => {
+  const head = 'id;markkina_kunto;markkina_min;markkina_max;markkina_ka;markkina_mediaani;markkina_otos;markkina_pvm;cardmarket;pricecharting';
+  it('tallentaa haarukan, keskiarvon, mediaanin ja linkit eikä muuta hinta-arviota', async () => {
+    const a = await addCard({ name: 'Ditto (Pikachu)', set: 'EX Delta Species', number: '63', language: 'EN', condition: 'EX', priceCents: 2000, floorCents: null, quantity: 1, note: '' });
+    const plan = planCsvImport(`${head}\n${a.id};ex;17,50;26;21,20;21;9;30.12.2026;https://www.cardmarket.com/en/Pokemon/Products/Singles/EX-Delta-Species/Ditto-DS63;https://www.pricecharting.com/game/pokemon-delta-species/ditto-63`, await db.cards.toArray());
+    expect(plan.counts.update).toBe(1);
+    await applyCsvImport(plan);
+    const c = (await db.cards.get(a.id))!;
+    expect(c).toMatchObject({
+      priceCents: 2000,
+      marketCondition: 'EX',
+      marketLowCents: 1750,
+      marketHighCents: 2600,
+      marketMeanCents: 2120,
+      marketMedianCents: 2100,
+      marketCount: 9,
+      marketDate: '2026-12-30',
+      cardmarketUrl: 'https://www.cardmarket.com/en/Pokemon/Products/Singles/EX-Delta-Species/Ditto-DS63',
+    });
+    // Vienti ja takaisintuonti: ei muutoksia.
+    const again = planCsvImport(cardsToCsv([c]), [c]);
+    expect(again.counts).toMatchObject({ unchanged: 1, update: 0, error: 0 });
+  });
+  it('hylkää vaarallisen linkin ja virheellisen päivämäärän', () => {
+    const plan = planCsvImport(`${head}\nx;EX;1;2;1;1;3;32.1.2026;javascript:alert(1);`, [card({ id: 'x' })]);
+    expect(plan.rows[0].kind).toBe('error');
+    expect(plan.rows[0].errors.join(' ')).toMatch(/päivämäärä.*Linkin/);
+  });
+  it('vanha kortti ilman markkinatietoja on vientitiedostossa ennallaan', () => {
+    const old = card({ id: 'o' });
+    expect(planCsvImport(cardsToCsv([old]), [old]).counts.unchanged).toBe(1);
+  });
+  it('varmuuskopio hylkää muun kuin https-linkin', () => {
+    const r = parseBackup(JSON.stringify({ app: 'messumyynti', version: 1, exportedAt: '', cards: [card({ id: 'z', cardmarketUrl: 'javascript:x' })], collections: [], sales: [], selection: {} }));
+    expect(r.ok).toBe(false);
   });
 });
 

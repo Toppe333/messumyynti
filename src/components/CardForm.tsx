@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { addCard, deleteCard, updateCard } from '../lib/ops';
 import { cardKey, nextTag } from '../lib/calc';
+import { formatIsoDate, hasMarket, marketRange, priceVsMedian, safeUrl } from '../lib/market';
+import { formatEuro } from '../lib/money';
 import { centsToInput, parseEuro } from '../lib/money';
 import { CONDITIONS, type Card, type CardInput, type Condition } from '../lib/types';
 import { ConfirmButton, MoneyInput, Sheet, Stepper, useToast } from './ui';
@@ -190,6 +192,7 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
           </div>
         </div>
         {floorCents !== null && priceCents !== null && floorCents > priceCents && <p className="field-hint warn">Alaraja on suurempi kuin hinta-arvio.</p>}
+        {props.card && <MarketBox card={props.card} condition={d.condition} priceCents={priceCents} onUseMedian={(v) => set('price', centsToInput(v))} />}
         <div className="field">
           <span className="label">Kappalemäärä</span>
           <Stepper label="Kappalemäärä" value={d.quantity} min={0} onChange={(v) => set('quantity', v)} />
@@ -201,6 +204,9 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
         <button type="submit" hidden />
         {editing && (
           <div className="danger-zone">
+            <p className="card-id" title="Kortin pysyvä id. Ei muutu koskaan.">
+              ID {props.card!.id}
+            </p>
             <ConfirmButton
               label="Poista kortti"
               confirmLabel="Vahvista poisto"
@@ -214,5 +220,55 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
         )}
       </form>
     </Sheet>
+  );
+}
+
+/** Markkinahinta ja linkit hintapalveluihin (tuotu CSV:llä). */
+function MarketBox(props: { card: Card; condition: Condition; priceCents: number | null; onUseMedian: (cents: number) => void }) {
+  const c = props.card;
+  const cm = safeUrl(c.cardmarketUrl);
+  const pc = safeUrl(c.pricechartingUrl);
+  if (!hasMarket(c) && !cm && !pc) return null;
+  const vs = props.priceCents !== null ? priceVsMedian(props.priceCents, c.marketMedianCents) : null;
+  const otherCondition = c.marketCondition && c.marketCondition !== props.condition;
+  return (
+    <section className="market-box" aria-label="Markkinahinta">
+      {hasMarket(c) && (
+        <>
+          <div className="market-head">
+            <span className="label">Markkinahinta</span>
+            <span className="muted small">
+              {[c.marketCondition, c.marketCount != null && `${c.marketCount} tarjousta`, formatIsoDate(c.marketDate)].filter(Boolean).join(' · ')}
+            </span>
+          </div>
+          <div className="market-range">{marketRange(c)}</div>
+          <div className="market-stats">
+            {c.marketMeanCents != null && <span>ka {formatEuro(c.marketMeanCents)}</span>}
+            {c.marketMedianCents != null && <span>mediaani {formatEuro(c.marketMedianCents)}</span>}
+          </div>
+          {vs && <p className="muted small">Hinta-arviosi on {vs.text}.</p>}
+          {otherCondition && <p className="field-hint warn">Markkinahinta on haettu kunnolle {c.marketCondition}, kortin kunto on nyt {props.condition}.</p>}
+          {c.marketMedianCents != null && c.marketMedianCents !== props.priceCents && (
+            <button type="button" className="btn btn-secondary btn-block" onClick={() => props.onUseMedian(c.marketMedianCents!)}>
+              Käytä mediaania hinta-arviona ({formatEuro(c.marketMedianCents)})
+            </button>
+          )}
+        </>
+      )}
+      {(cm || pc) && (
+        <div className="btn-row">
+          {cm && (
+            <a className="btn btn-secondary btn-grow market-link" href={cm} target="_blank" rel="noopener noreferrer">
+              Cardmarket ↗
+            </a>
+          )}
+          {pc && (
+            <a className="btn btn-secondary btn-grow market-link" href={pc} target="_blank" rel="noopener noreferrer">
+              PriceCharting ↗
+            </a>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
