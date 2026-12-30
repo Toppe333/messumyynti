@@ -49,6 +49,7 @@ export function SelectionSheet(props: {
   const [colName, setColName] = useState('');
   const [colBundle, setColBundle] = useState('');
   const [buyer, setBuyer] = useState('');
+  const [offerLabel, setOfferLabel] = useState('');
   const [offerNote, setOfferNote] = useState('');
   const [offerAmount, setOfferAmount] = useState('');
   const toast = useToast();
@@ -145,10 +146,11 @@ export function SelectionSheet(props: {
               disabled={cents === null}
               onClick={async () => {
                 try {
-                  await saveOffer({ buyer, note: offerNote, amountCents: cents!, selection: props.selection });
-                  toast(`Tarjous tallennettu: ${formatEuro(cents!)}${buyer.trim() ? `, ${buyer.trim()}` : ''}`);
+                  await saveOffer({ label: offerLabel, buyer, note: offerNote, amountCents: cents!, selection: props.selection });
+                  toast(`Tarjous tallennettu: ${[offerLabel.trim(), formatEuro(cents!), buyer.trim()].filter(Boolean).join(', ')}`);
                   props.setOffer('');
                   setBuyer('');
+                  setOfferLabel('');
                   setOfferNote('');
                   setMode('main');
                 } catch (e) {
@@ -162,10 +164,17 @@ export function SelectionSheet(props: {
         }
       >
         <div className="form">
-          <div className="field">
-            <label htmlFor="so-buyer">Ostaja (valinnainen)</label>
-            <input id="so-buyer" value={buyer} onChange={(e) => setBuyer(e.target.value)} placeholder="esim. Pekka, pöytä 12" autoFocus autoComplete="off" />
+          <div className="field-row">
+            <div className="field w-label">
+              <label htmlFor="so-label">Nimi</label>
+              <input id="so-label" value={offerLabel} onChange={(e) => setOfferLabel(e.target.value)} placeholder="esim. T1" maxLength={20} autoFocus autoComplete="off" />
+            </div>
+            <div className="field grow">
+              <label htmlFor="so-buyer">Ostaja</label>
+              <input id="so-buyer" value={buyer} onChange={(e) => setBuyer(e.target.value)} placeholder="esim. Pekka, pöytä 12" autoComplete="off" />
+            </div>
           </div>
+          <p className="muted small">Molemmat ovat valinnaisia.</p>
           <MoneyInput id="so-amount" label="Tarjottu summa" value={offerAmount} onChange={setOfferAmount} hint={`Korttien arvio ${formatEuro(estimate)}`} />
           {cents !== null && <Diff label="Arvio" reference={estimate} offer={cents} />}
           <div className="field">
@@ -263,7 +272,7 @@ export function SelectionSheet(props: {
           </button>
           {sameOffers.length > 0 && (
             <p className="muted small">
-              Samoille korteille tallennettu: {sameOffers.map((o) => `${o.buyer || 'ostaja'} ${formatEuro(o.amountCents)}`).join(', ')}
+              Samoille korteille tallennettu: {sameOffers.map((o) => `${[o.label, o.buyer].filter(Boolean).join(' ') || 'tarjous'} ${formatEuro(o.amountCents)}`).join(', ')}
             </p>
           )}
 

@@ -88,6 +88,7 @@ export function parseBackup(text: string): ParseResult {
       !isStr(o.id) ||
       !isInt(o.createdAt) ||
       !isStr(o.buyer) ||
+      (o.label !== undefined && !isStr(o.label)) ||
       !isStr(o.note) ||
       !isInt(o.amountCents) ||
       !['open', 'accepted', 'rejected'].includes(o.status as string) ||

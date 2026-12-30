@@ -83,7 +83,10 @@ export function OfferRow(props: { ev: OfferEval & { offer: Offer }; col?: Collec
     <li className={`offer-row offer-${o.status}`}>
       <button type="button" className="offer-main" onClick={props.onOpen}>
         <span className="offer-top">
-          <OfferCards items={o.items} cardsById={props.cardsById} />
+          <span>
+            {o.label && <span className="offer-label">{o.label}</span>}
+            <OfferCards items={o.items} cardsById={props.cardsById} />
+          </span>
           <span className="offer-amount">{formatEuro(o.amountCents)}</span>
         </span>
         <span className="card-sub">
@@ -174,12 +177,13 @@ export function OfferSheet(props: { offer: Offer; cardsById: Map<string, Card>; 
   const o = props.offer;
   const [basis] = useOfferBasis();
   const [buyer, setBuyer] = useState(o.buyer);
+  const [labelText, setLabelText] = useState(o.label ?? '');
   const [amount, setAmount] = useState(centsToInput(o.amountCents));
   const [note, setNote] = useState(o.note);
   const toast = useToast();
   const ev = evaluateOffer(o, props.cardsById, basis);
   const amountCents = parseEuro(amount);
-  const dirty = buyer.trim() !== o.buyer || note.trim() !== o.note || amountCents !== o.amountCents;
+  const dirty = labelText.trim() !== (o.label ?? '') || buyer.trim() !== o.buyer || note.trim() !== o.note || amountCents !== o.amountCents;
   const canAccept = o.status === 'open' && ev.unavailable.length === 0 && ev.deleted.length === 0 && !dirty;
 
   async function accept() {
@@ -202,7 +206,7 @@ export function OfferSheet(props: { offer: Offer; cardsById: Map<string, Card>; 
 
   return (
     <Sheet
-      title={o.buyer ? `Tarjous: ${o.buyer}` : 'Tarjous'}
+      title={[o.label, o.buyer].filter(Boolean).length ? `Tarjous: ${[o.label, o.buyer].filter(Boolean).join(' · ')}` : 'Tarjous'}
       onClose={props.onClose}
       tall
       footer={
@@ -213,7 +217,7 @@ export function OfferSheet(props: { offer: Offer; cardsById: Map<string, Card>; 
               className="btn btn-primary btn-block"
               disabled={amountCents === null}
               onClick={async () => {
-                await updateOffer(o.id, { buyer, note, amountCents: amountCents! });
+                await updateOffer(o.id, { label: labelText, buyer, note, amountCents: amountCents! });
                 toast('Tarjous tallennettu');
               }}
             >
@@ -297,9 +301,15 @@ export function OfferSheet(props: { offer: Offer; cardsById: Map<string, Card>; 
       </ul>
 
       <div className="form">
-        <div className="field">
-          <label htmlFor="of-buyer">Ostaja</label>
-          <input id="of-buyer" value={buyer} onChange={(e) => setBuyer(e.target.value)} autoComplete="off" placeholder="esim. Pekka, pöytä 12" />
+        <div className="field-row">
+          <div className="field w-label">
+            <label htmlFor="of-label">Nimi</label>
+            <input id="of-label" value={labelText} onChange={(e) => setLabelText(e.target.value)} autoComplete="off" placeholder="esim. T1" maxLength={20} />
+          </div>
+          <div className="field grow">
+            <label htmlFor="of-buyer">Ostaja</label>
+            <input id="of-buyer" value={buyer} onChange={(e) => setBuyer(e.target.value)} autoComplete="off" placeholder="esim. Pekka, pöytä 12" />
+          </div>
         </div>
         {o.status !== 'accepted' && <MoneyInput id="of-amount" label="Tarjottu summa" value={amount} onChange={setAmount} />}
         <div className="field">

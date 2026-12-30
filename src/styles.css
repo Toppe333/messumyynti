@@ -1236,6 +1236,24 @@ a.btn {
   white-space: nowrap;
 }
 
+.offer-label {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.6;
+  vertical-align: 0.1em;
+}
+
+.field.w-label {
+  width: 110px;
+  flex: none;
+}
+
 .offer-cards .tag-badge {
   margin-right: 3px;
 }

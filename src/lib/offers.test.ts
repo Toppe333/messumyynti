@@ -75,9 +75,9 @@ describe('tarjoukset tietokannassa', () => {
   it('tallennus valinnasta, hyväksyntä myy ja peru palauttaa tarjouksen avoimeksi', async () => {
     const a = await addCard(input('Ditto', 4000, 'a'));
     const b = await addCard(input('Ditto', 3000, 'b'));
-    const o1 = await saveOffer({ buyer: ' Pekka ', note: '', amountCents: 6000, selection: { [a.id]: 1, [b.id]: 1 } });
+    const o1 = await saveOffer({ label: ' T1 ', buyer: ' Pekka ', note: '', amountCents: 6000, selection: { [a.id]: 1, [b.id]: 1 } });
     const o2 = await saveOffer({ buyer: 'Liisa', note: '', amountCents: 3500, selection: { [a.id]: 1 } });
-    expect(o1).toMatchObject({ buyer: 'Pekka', status: 'open', items: [{ cardId: a.id, name: 'Ditto', tag: 'a', quantity: 1 }, { cardId: b.id, tag: 'b' }] });
+    expect(o1).toMatchObject({ label: 'T1', buyer: 'Pekka', status: 'open', items: [{ cardId: a.id, name: 'Ditto', tag: 'a', quantity: 1 }, { cardId: b.id, tag: 'b' }] });
 
     await setSelection({ [a.id]: 1, [b.id]: 1 });
     const sale = await acceptOffer(o1.id);

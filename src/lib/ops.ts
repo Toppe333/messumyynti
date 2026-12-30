@@ -247,7 +247,7 @@ export function dayTotals(sales: Sale[], day: number): { count: number; actualCe
 
 // ---------- Tarjoukset ----------
 
-export async function saveOffer(input: { buyer: string; note: string; amountCents: number; selection: Selection }, now = Date.now()): Promise<Offer> {
+export async function saveOffer(input: { label?: string; buyer: string; note: string; amountCents: number; selection: Selection }, now = Date.now()): Promise<Offer> {
   if (!Number.isSafeInteger(input.amountCents) || input.amountCents < 0) throw new SaleError('Virheellinen summa.');
   const entries = Object.entries(input.selection).filter(([, q]) => q > 0);
   if (entries.length === 0) throw new SaleError('Valinta on tyhjä.');
@@ -258,13 +258,14 @@ export async function saveOffer(input: { buyer: string; note: string; amountCent
     if (c) items.push({ cardId, quantity, name: c.name, ...(c.tag ? { tag: c.tag } : {}) });
   });
   if (items.length === 0) throw new SaleError('Valinnan kortteja ei löydy.');
-  const offer: Offer = { id: newId(), createdAt: now, buyer: input.buyer.trim(), note: input.note.trim(), items, amountCents: input.amountCents, status: 'open' };
+  const offer: Offer = { id: newId(), createdAt: now, label: (input.label ?? '').trim(), buyer: input.buyer.trim(), note: input.note.trim(), items, amountCents: input.amountCents, status: 'open' };
   await db.offers.add(offer);
   return offer;
 }
 
-export async function updateOffer(id: string, changes: Partial<Pick<Offer, 'buyer' | 'note' | 'amountCents'>>): Promise<void> {
+export async function updateOffer(id: string, changes: Partial<Pick<Offer, 'label' | 'buyer' | 'note' | 'amountCents'>>): Promise<void> {
   const c = { ...changes };
+  if (c.label !== undefined) c.label = c.label.trim();
   if (c.buyer !== undefined) c.buyer = c.buyer.trim();
   if (c.note !== undefined) c.note = c.note.trim();
   await db.offers.update(id, c);

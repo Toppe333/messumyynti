@@ -76,6 +76,8 @@ export interface OfferItem {
 export interface Offer {
   id: string;
   createdAt: number;
+  /** Tarjouksen oma nimi tai tunniste, esim. "T1" tai "Pekan iso". Puuttuu vanhoista tarjouksista. */
+  label?: string;
   /** Ostajan nimi tai kuvaus, esim. "Pekka, pöytä 12". */
   buyer: string;
   note: string;
