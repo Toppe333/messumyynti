@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo } from 'react';
 import { db } from './lib/db';
-import type { Card, Collection, Sale, Selection } from './lib/types';
+import type { Card, Collection, Offer, Sale, Selection } from './lib/types';
 
 export function useCards(): Card[] | undefined {
   return useLiveQuery(() => db.cards.toArray(), []);
@@ -21,6 +21,10 @@ export function useCollections(): Collection[] | undefined {
 
 export function useSales(): Sale[] | undefined {
   return useLiveQuery(() => db.sales.orderBy('time').reverse().toArray(), []);
+}
+
+export function useOffers(): Offer[] | undefined {
+  return useLiveQuery(() => db.offers.orderBy('createdAt').reverse().toArray(), []);
 }
 
 export function useMetaValue<T>(key: string): T | undefined | null {

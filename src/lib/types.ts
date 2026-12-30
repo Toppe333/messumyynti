@@ -62,6 +62,31 @@ export interface Sale {
   actualCents: number;
 }
 
+export type OfferStatus = 'open' | 'accepted' | 'rejected';
+
+export interface OfferItem {
+  cardId: string;
+  quantity: number;
+  /** Nimi ja tunniste tallennushetkellä, jotta tarjous on luettava, vaikka kortti poistettaisiin. */
+  name: string;
+  tag?: string;
+}
+
+/** Ostajan tarjous joukosta kortteja. */
+export interface Offer {
+  id: string;
+  createdAt: number;
+  /** Ostajan nimi tai kuvaus, esim. "Pekka, pöytä 12". */
+  buyer: string;
+  note: string;
+  items: OfferItem[];
+  amountCents: number;
+  status: OfferStatus;
+  /** Hyväksytyn tarjouksen myynti. */
+  saleId?: string;
+  decidedAt?: number;
+}
+
 /** Valinta: kortin id → valittu kappalemäärä. */
 export type Selection = Record<string, number>;
 

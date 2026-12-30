@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ToastProvider } from './components/ui';
-import { useCards, useCardsById, useCollections, useSales, useSelection } from './hooks';
+import { useCards, useCardsById, useCollections, useOffers, useSales, useSelection } from './hooks';
 import { selectionLines } from './lib/calc';
 import { CardsView } from './views/CardsView';
 import { CollectionsView } from './views/CollectionsView';
@@ -25,6 +25,7 @@ function Shell() {
   const selection = useSelection();
   const collections = useCollections();
   const sales = useSales();
+  const offers = useOffers();
   const cardsById = useCardsById(cards);
   const lines = selection ? selectionLines(selection, cardsById) : [];
 
@@ -33,7 +34,7 @@ function Shell() {
     if (lines.length === 0 && offer) setOffer('');
   }, [lines.length, offer]);
 
-  const loading = !cards || !selection || !collections || !sales;
+  const loading = !cards || !selection || !collections || !sales || !offers;
 
   return (
     <div className="app">
@@ -44,7 +45,7 @@ function Shell() {
           ) : tab === 'cards' ? (
             <CardsView cards={cards} collections={collections} selection={selection} onImport={() => setTab('settings')} />
           ) : tab === 'collections' ? (
-            <CollectionsView collections={collections} cardsById={cardsById} />
+            <CollectionsView collections={collections} offers={offers} cardsById={cardsById} />
           ) : tab === 'sales' ? (
             <SalesView sales={sales} />
           ) : (
@@ -63,8 +64,8 @@ function Shell() {
           </button>
         ))}
       </nav>
-      {sheetOpen && selection && collections && (
-        <SelectionSheet lines={lines} selection={selection} collections={collections} offer={offer} setOffer={setOffer} onClose={() => setSheetOpen(false)} />
+      {sheetOpen && selection && collections && offers && (
+        <SelectionSheet lines={lines} selection={selection} collections={collections} offers={offers} offer={offer} setOffer={setOffer} onClose={() => setSheetOpen(false)} />
       )}
     </div>
   );

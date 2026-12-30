@@ -45,6 +45,15 @@ export function activeFilterCount(f: Filters): number {
   return (f.collection ? 1 : 0) + (f.set ? 1 : 0) + (f.language ? 1 : 0) + (f.conditions.length ? 1 : 0) + (f.showSoldOut ? 0 : 1);
 }
 
+/** Tarjousvertailun pohja: oma hinta-arvio tai markkinahinnan mediaani. */
+export function loadOfferBasis(): 'estimate' | 'median' {
+  return localStorage.getItem('mm.offerBasis') === 'median' ? 'median' : 'estimate';
+}
+
+export function saveOfferBasis(b: 'estimate' | 'median'): void {
+  localStorage.setItem('mm.offerBasis', b);
+}
+
 export function loadTheme(): Theme {
   const t = localStorage.getItem('mm.theme');
   return t === 'light' || t === 'dark' ? t : 'system';

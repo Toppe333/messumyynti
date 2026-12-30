@@ -307,6 +307,7 @@ function CountsTable(props: { now: Counts; incoming: Counts }) {
     ['Kappaleita', 'pieces'],
     ['Kokoelmia', 'collections'],
     ['Myyntejä', 'sales'],
+    ['Tarjouksia', 'offers'],
   ];
   return (
     <table className="counts">

@@ -21,6 +21,7 @@ Versio 0.1.0 on julkaistu osoitteessa https://toppe333.github.io/messumyynti/ (r
 | Kokoelmasuodatin korttilistaan | ✅ |
 | Markkinahinta (haarukka, ka, mediaani, otos, kunto, pvm) ja linkit Cardmarketiin ja PriceChartingiin | ✅ |
 | Kortin pysyvä id näkyy pienenä muokkauslomakkeen alalaidassa | ✅ |
+| Tarjoukset: tallennus valinnasta, vertailu kokoelmassa, hyväksy ja myy, hylkää | ✅ |
 | Korttilistan leveyskorjaus (pitkät nimet) | ✅ |
 | Hintojen massapäivitys: muutos €/% suurin ensin, Valitse kaikki / Ei mitään | ✅ |
 
@@ -69,6 +70,10 @@ src/components/ yhteiset osat: paneeli, rahakenttä, määräsäädin, ilmoituks
 - **Kokoelma valintaan**: kunkin kortin määräksi tulee vähintään kokoelman määrä, enintään varasto. Toinen napautus ei tuplaa valintaa. Tallennettu kokoelma ei muutu.
 - **Oma tunniste** on vapaa lyhyt teksti (enintään 12 merkkiä). Haku pelkällä tunnisteella ("a") näyttää vain sen tunnisteen kortit; "charmander a" rajaa yhteen korttiin. "Tallenna ja lisää seuraava" ehdottaa seuraavaa tunnistetta (a → b, 1 → 2). Lomake varoittaa, jos samanlaisella kortilla on jo sama tunniste. Vanhat kortit ja varmuuskopiot ilman tunnistetta toimivat (tyhjä tunniste).
 - **Kokoelmasuodatin** näyttää vain valitun kokoelman kortit. Poistettu kokoelma ei suodata.
+- **Tarjoukset** tallennetaan valinnasta (ostaja, summa, muistiinpano). Tarjous muistaa kortit ja määrät. Valinta säilyy tallennuksen jälkeen, jotta saman korttijoukon voi kirjata toiselle ostajalle.
+- **Tarjousten vertailuluku** = tarjous ÷ tarjottujen korttien arvo (esim. 80 € / 90 € = 89 %). Suurempi on parempi. Pohjana on oma hinta-arvio tai markkinamediaani (valinta muistetaan; mediaanin puuttuessa käytetään hinta-arviota). Arvot lasketaan korttien nykyisistä hinnoista.
+- **Kokoelman tarjoukset**: näkyvät kaikki tarjoukset, joissa on ainakin yksi kokoelman kortti. Kokonaan kokoelman sisällä oleville näytetään lisäksi korttien osuus kokoelman arvosta ja "yhteensä" = tarjous + kokoelmaan jäävien korttien arvo. Osittaiset ("sisältää muita kortteja") ovat listan lopussa, eikä niitä merkitä parhaaksi. Kokoelman korttilistassa näkyy jokaisen kortin osuus kokoelman arvosta.
+- **Hyväksy ja myy** kirjaa myynnin tarjouksen summalla. Muut tarjoukset, joiden kortteja ei enää ole varastossa, merkitään eikä niitä voi hyväksyä. Myynnin peruminen palauttaa tarjouksen avoimeksi. Tarjoukset ovat JSON-varmuuskopiossa (vanhat varmuuskopiot ilman tarjouksia kelpaavat).
 - **Pakettihinta** on vertailukohtana vain, kun valinta vastaa kokoelmaa täsmälleen (samat kortit, samat määrät).
 - **Myynti** kopioi nimen, määrän ja hinta-arvion myyntihetkeltä. Lisäksi tallennetaan `cardId`, jotta peruminen palauttaa oikean kortin. Loppunut kortti jää listaan "Loppu"-merkinnällä.
 - **Myynnin peruminen** koskee viimeisintä myyntiä. Jos kortti on poistettu välissä, sitä ei voi palauttaa, ja käyttäjälle kerrotaan siitä.

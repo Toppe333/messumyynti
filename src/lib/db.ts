@@ -1,11 +1,12 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { Card, Collection, MetaRow, Sale } from './types';
+import type { Card, Collection, MetaRow, Offer, Sale } from './types';
 
 export class MessuDB extends Dexie {
   cards!: EntityTable<Card, 'id'>;
   collections!: EntityTable<Collection, 'id'>;
   sales!: EntityTable<Sale, 'id'>;
   meta!: EntityTable<MetaRow, 'key'>;
+  offers!: EntityTable<Offer, 'id'>;
 
   constructor(name = 'messumyynti') {
     super(name);
@@ -14,6 +15,10 @@ export class MessuDB extends Dexie {
       collections: 'id, name',
       sales: 'id, time',
       meta: 'key',
+    });
+    // Versio 2: tarjoukset. Vanha data säilyy sellaisenaan.
+    this.version(2).stores({
+      offers: 'id, createdAt, status',
     });
   }
 }

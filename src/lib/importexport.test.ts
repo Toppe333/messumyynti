@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, useFreshDb } from './db';
-import { addCard, getSelection, recordSale, saveCollection, setSelection } from './ops';
+import { addCard, getSelection, recordSale, saveCollection, saveOffer, setSelection } from './ops';
 import { applyCsvImport, cardsToCsv, parseCsv, planCollections, planCsvImport, priceChange, sortByPriceChange } from './csv';
 import { countsOf, currentCounts, exportAll, importAll, parseBackup } from './backup';
 import { card } from '../test/fixtures';
@@ -156,6 +156,23 @@ describe('markkinahinnan tuonti', () => {
   });
 });
 
+describe('tarjoukset varmuuskopiossa', () => {
+  it('viedään ja palautetaan; vanha varmuuskopio ilman tarjouksia kelpaa', async () => {
+    const a = await addCard({ name: 'Ditto', set: '', number: '', language: 'EN', condition: 'EX', priceCents: 1000, floorCents: null, quantity: 1, note: '' });
+    await saveOffer({ buyer: 'Pekka', note: '', amountCents: 900, selection: { [a.id]: 1 } });
+    const b = await exportAll();
+    expect(b.offers).toHaveLength(1);
+    await db.offers.clear();
+    const parsed = parseBackup(JSON.stringify(b));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) await importAll(parsed.backup);
+    expect(await db.offers.count()).toBe(1);
+    const { offers: _o, ...old } = b;
+    const p2 = parseBackup(JSON.stringify(old));
+    expect(p2.ok && p2.backup.offers).toEqual([]);
+  });
+});
+
 describe('hintojen massapäivitys', () => {
   it('laskee muutoksen ja järjestää suurimman euromuutoksen ensin', () => {
     const existing = [
@@ -284,8 +301,8 @@ describe('JSON-varmuuskopio', () => {
     await seed();
     const backup = await exportAll();
     await addCard({ name: 'Ylimääräinen', set: '', number: '', language: '', condition: 'NM', priceCents: 1, floorCents: null, quantity: 9, note: '' });
-    expect(await currentCounts()).toEqual({ cards: 3, pieces: 2 + 1 + 9, collections: 1, sales: 1 });
-    expect(countsOf(backup)).toEqual({ cards: 2, pieces: 3, collections: 1, sales: 1 });
+    expect(await currentCounts()).toEqual({ cards: 3, pieces: 2 + 1 + 9, collections: 1, sales: 1, offers: 0 });
+    expect(countsOf(backup)).toEqual({ cards: 2, pieces: 3, collections: 1, sales: 1, offers: 0 });
     await importAll(backup);
     expect(await currentCounts()).toEqual(countsOf(backup));
   });

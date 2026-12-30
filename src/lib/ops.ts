@@ -1,6 +1,6 @@
 import { db, newId } from './db';
 import { mergeCollectionIntoSelection } from './calc';
-import type { Card, CardInput, Collection, Sale, Selection } from './types';
+import type { Card, CardInput, Collection, Offer, OfferItem, Sale, Selection } from './types';
 
 // ---------- Meta ----------
 
@@ -161,33 +161,39 @@ export async function recordSale(actualCents: number, now = Date.now()): Promise
   if (!Number.isSafeInteger(actualCents) || actualCents < 0) throw new SaleError('Virheellinen hinta.');
   return db.transaction('rw', db.cards, db.sales, db.meta, async () => {
     const sel = await getSelection();
-    const entries = Object.entries(sel).filter(([, q]) => q > 0);
-    if (entries.length === 0) throw new SaleError('Valinta on tyhjä.');
-    const cards = await db.cards.bulkGet(entries.map(([id]) => id));
-    const items: Sale['items'] = [];
-    const short: string[] = [];
-    entries.forEach(([id, q], i) => {
-      const c = cards[i];
-      if (!c) short.push('(poistettu kortti)');
-      else if (c.quantity < q) short.push(`${c.name} (varastossa ${c.quantity}, valittu ${q})`);
-      else items.push({ cardId: id, name: c.name, ...(c.tag ? { tag: c.tag } : {}), quantity: q, priceCents: c.priceCents });
-    });
-    if (short.length) throw new SaleError(`Varasto ei riitä: ${short.join(', ')}`);
-    for (const [i, [, q]] of entries.entries()) {
-      const c = cards[i]!;
-      await db.cards.update(c.id, { quantity: c.quantity - q, updatedAt: now });
-    }
-    const sale: Sale = {
-      id: newId(),
-      time: now,
-      items,
-      estimateCents: items.reduce((s, it) => s + it.priceCents * it.quantity, 0),
-      actualCents,
-    };
-    await db.sales.add(sale);
+    const sale = await sellEntries(Object.entries(sel), actualCents, now);
     await setSelection({});
     return sale;
   });
+}
+
+/** Myy annetut kortit (id, määrä): tarkistaa varaston, vähentää sitä ja tallentaa myynnin. Kutsutaan transaktion sisältä. */
+async function sellEntries(entriesIn: [string, number][], actualCents: number, now: number): Promise<Sale> {
+  const entries = entriesIn.filter(([, q]) => q > 0);
+  if (entries.length === 0) throw new SaleError('Valinta on tyhjä.');
+  const cards = await db.cards.bulkGet(entries.map(([id]) => id));
+  const items: Sale['items'] = [];
+  const short: string[] = [];
+  entries.forEach(([id, q], i) => {
+    const c = cards[i];
+    if (!c) short.push('(poistettu kortti)');
+    else if (c.quantity < q) short.push(`${c.name}${c.tag ? ` [${c.tag}]` : ''} (varastossa ${c.quantity}, tarvitaan ${q})`);
+    else items.push({ cardId: id, name: c.name, ...(c.tag ? { tag: c.tag } : {}), quantity: q, priceCents: c.priceCents });
+  });
+  if (short.length) throw new SaleError(`Varasto ei riitä: ${short.join(', ')}`);
+  for (const [i, [, q]] of entries.entries()) {
+    const c = cards[i]!;
+    await db.cards.update(c.id, { quantity: c.quantity - q, updatedAt: now });
+  }
+  const sale: Sale = {
+    id: newId(),
+    time: now,
+    items,
+    estimateCents: items.reduce((s, it) => s + it.priceCents * it.quantity, 0),
+    actualCents,
+  };
+  await db.sales.add(sale);
+  return sale;
 }
 
 export async function lastSale(): Promise<Sale | undefined> {
@@ -202,9 +208,17 @@ export interface UndoResult {
 
 /** Peru viimeisin myynti: varasto palautuu ja myynti poistuu historiasta. */
 export async function undoLastSale(): Promise<UndoResult | null> {
-  return db.transaction('rw', db.cards, db.sales, async () => {
+  return db.transaction('rw', db.cards, db.sales, db.offers, async () => {
     const sale = await db.sales.orderBy('time').last();
     if (!sale) return null;
+    // Tarjouksesta tehty myynti: tarjous palaa avoimeksi.
+    await db.offers.where('status').equals('accepted').modify((o) => {
+      if (o.saleId === sale.id) {
+        o.status = 'open';
+        delete o.saleId;
+        delete o.decidedAt;
+      }
+    });
     const missing: string[] = [];
     for (const it of sale.items) {
       const c = await db.cards.get(it.cardId);
@@ -229,4 +243,85 @@ export function dayTotals(sales: Sale[], day: number): { count: number; actualCe
     actualCents: today.reduce((s, x) => s + x.actualCents, 0),
     estimateCents: today.reduce((s, x) => s + x.estimateCents, 0),
   };
+}
+
+// ---------- Tarjoukset ----------
+
+export async function saveOffer(input: { buyer: string; note: string; amountCents: number; selection: Selection }, now = Date.now()): Promise<Offer> {
+  if (!Number.isSafeInteger(input.amountCents) || input.amountCents < 0) throw new SaleError('Virheellinen summa.');
+  const entries = Object.entries(input.selection).filter(([, q]) => q > 0);
+  if (entries.length === 0) throw new SaleError('Valinta on tyhjä.');
+  const cards = await db.cards.bulkGet(entries.map(([id]) => id));
+  const items: OfferItem[] = [];
+  entries.forEach(([cardId, quantity], i) => {
+    const c = cards[i];
+    if (c) items.push({ cardId, quantity, name: c.name, ...(c.tag ? { tag: c.tag } : {}) });
+  });
+  if (items.length === 0) throw new SaleError('Valinnan kortteja ei löydy.');
+  const offer: Offer = { id: newId(), createdAt: now, buyer: input.buyer.trim(), note: input.note.trim(), items, amountCents: input.amountCents, status: 'open' };
+  await db.offers.add(offer);
+  return offer;
+}
+
+export async function updateOffer(id: string, changes: Partial<Pick<Offer, 'buyer' | 'note' | 'amountCents'>>): Promise<void> {
+  const c = { ...changes };
+  if (c.buyer !== undefined) c.buyer = c.buyer.trim();
+  if (c.note !== undefined) c.note = c.note.trim();
+  await db.offers.update(id, c);
+}
+
+export async function deleteOffer(id: string): Promise<void> {
+  await db.offers.delete(id);
+}
+
+export async function rejectOffer(id: string, now = Date.now()): Promise<void> {
+  await db.offers.update(id, { status: 'rejected', decidedAt: now });
+}
+
+/** Palauta hylätty tarjous avoimeksi. Hyväksytty palautuu vain perumalla myynti. */
+export async function reopenOffer(id: string): Promise<void> {
+  const o = await db.offers.get(id);
+  if (o?.status === 'rejected') await db.offers.update(id, { status: 'open', decidedAt: undefined });
+}
+
+/** Hyväksy tarjous: myy sen kortit tarjouksen summalla. Valinnasta poistuu, mitä ei enää ole varastossa. */
+export async function acceptOffer(id: string, now = Date.now()): Promise<Sale> {
+  return db.transaction('rw', db.cards, db.sales, db.offers, db.meta, async () => {
+    const offer = await db.offers.get(id);
+    if (!offer) throw new SaleError('Tarjousta ei löydy.');
+    if (offer.status !== 'open') throw new SaleError('Tarjous ei ole avoin.');
+    const sale = await sellEntries(
+      offer.items.map((i) => [i.cardId, i.quantity]),
+      offer.amountCents,
+      now,
+    );
+    await db.offers.update(id, { status: 'accepted', saleId: sale.id, decidedAt: now });
+    const sel = await getSelection();
+    const next: Selection = {};
+    for (const [cid, q] of Object.entries(sel)) {
+      const c = await db.cards.get(cid);
+      const left = Math.min(q, c?.quantity ?? 0);
+      if (left > 0) next[cid] = left;
+    }
+    await setSelection(next);
+    return sale;
+  });
+}
+
+/** Korvaa valinta tarjouksen korteilla (enintään varaston verran). */
+export async function loadOfferToSelection(id: string): Promise<{ missing: number }> {
+  return db.transaction('rw', db.offers, db.cards, db.meta, async () => {
+    const offer = await db.offers.get(id);
+    if (!offer) return { missing: 0 };
+    const next: Selection = {};
+    let missing = 0;
+    for (const it of offer.items) {
+      const c = await db.cards.get(it.cardId);
+      const q = Math.min(it.quantity, c?.quantity ?? 0);
+      if (q > 0) next[it.cardId] = q;
+      if (q < it.quantity) missing++;
+    }
+    await setSelection(next);
+    return { missing };
+  });
 }

@@ -11,8 +11,9 @@ import {
   displayName,
 } from '../lib/calc';
 import { formatEuro, formatEuroSigned, parseEuro, centsToInput } from '../lib/money';
-import { clearSelection, recordSale, saveCollection, setSelectedQuantity, setSelection, undoLastSale, SaleError } from '../lib/ops';
-import type { Collection, Selection } from '../lib/types';
+import { clearSelection, recordSale, saveCollection, saveOffer, setSelectedQuantity, setSelection, undoLastSale, SaleError } from '../lib/ops';
+import { offerMatchesSelection } from '../lib/offers';
+import type { Collection, Offer, Selection } from '../lib/types';
 
 function Diff(props: { label: string; reference: number; offer: number }) {
   const c = compareOffer(props.reference, props.offer);
@@ -30,12 +31,13 @@ function Diff(props: { label: string; reference: number; offer: number }) {
   );
 }
 
-type Mode = 'main' | 'sell' | 'save';
+type Mode = 'main' | 'sell' | 'save' | 'offer';
 
 export function SelectionSheet(props: {
   lines: SelectionLine[];
   selection: Selection;
   collections: Collection[];
+  offers: Offer[];
   offer: string;
   setOffer: (v: string) => void;
   onClose: () => void;
@@ -46,6 +48,9 @@ export function SelectionSheet(props: {
   const [actual, setActual] = useState('');
   const [colName, setColName] = useState('');
   const [colBundle, setColBundle] = useState('');
+  const [buyer, setBuyer] = useState('');
+  const [offerNote, setOfferNote] = useState('');
+  const [offerAmount, setOfferAmount] = useState('');
   const toast = useToast();
 
   const { lines } = props;
@@ -55,6 +60,7 @@ export function SelectionSheet(props: {
   const floors = floorSummary(lines);
   const match = props.collections.find((c) => selectionMatchesCollection(props.selection, c));
   const overStock = lines.filter((l) => l.quantity > l.card.quantity);
+  const sameOffers = props.offers.filter((o) => o.status === 'open' && offerMatchesSelection(o, props.selection));
 
   async function clear() {
     const prev = await clearSelection();
@@ -118,6 +124,58 @@ export function SelectionSheet(props: {
         {cents !== null && <Diff label="Arvio" reference={estimate} offer={cents} />}
         {overStock.length > 0 && <p className="warn-box">Varasto ei riitä: {overStock.map((l) => displayName(l.card)).join(', ')}. Korjaa määrät ensin.</p>}
         <p className="muted small">Kirjaus vähentää varastoa ja tyhjentää valinnan. Viimeisimmän myynnin voi perua.</p>
+      </Sheet>
+    );
+  }
+
+  if (mode === 'offer') {
+    const cents = parseEuro(offerAmount);
+    return (
+      <Sheet
+        title="Tallenna tarjous"
+        onClose={props.onClose}
+        footer={
+          <div className="btn-row">
+            <button type="button" className="btn btn-secondary" onClick={() => setMode('main')}>
+              Takaisin
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-grow"
+              disabled={cents === null}
+              onClick={async () => {
+                try {
+                  await saveOffer({ buyer, note: offerNote, amountCents: cents!, selection: props.selection });
+                  toast(`Tarjous tallennettu: ${formatEuro(cents!)}${buyer.trim() ? `, ${buyer.trim()}` : ''}`);
+                  props.setOffer('');
+                  setBuyer('');
+                  setOfferNote('');
+                  setMode('main');
+                } catch (e) {
+                  toast(e instanceof SaleError ? e.message : 'Tallennus epäonnistui', { tone: 'error' });
+                }
+              }}
+            >
+              Tallenna tarjous
+            </button>
+          </div>
+        }
+      >
+        <div className="form">
+          <div className="field">
+            <label htmlFor="so-buyer">Ostaja (valinnainen)</label>
+            <input id="so-buyer" value={buyer} onChange={(e) => setBuyer(e.target.value)} placeholder="esim. Pekka, pöytä 12" autoFocus autoComplete="off" />
+          </div>
+          <MoneyInput id="so-amount" label="Tarjottu summa" value={offerAmount} onChange={setOfferAmount} hint={`Korttien arvio ${formatEuro(estimate)}`} />
+          {cents !== null && <Diff label="Arvio" reference={estimate} offer={cents} />}
+          <div className="field">
+            <label htmlFor="so-note">Muistiinpano (valinnainen)</label>
+            <textarea id="so-note" rows={2} value={offerNote} onChange={(e) => setOfferNote(e.target.value)} placeholder="esim. palaa iltapäivällä" />
+          </div>
+          <p className="muted small">
+            {lines.length === 1 ? '1 kortti' : `${lines.length} korttia`}, {pieces} kpl. Tarjouksen löydät Kokoelmat-välilehdeltä. Valinta säilyy, joten voit kirjata saman korttijoukon toisen ostajan tarjouksen.
+          </p>
+        </div>
       </Sheet>
     );
   }
@@ -193,6 +251,21 @@ export function SelectionSheet(props: {
 
           <MoneyInput label="Ostajan tarjous" value={props.offer} onChange={props.setOffer} large />
           {offerCents !== null && <Diff label="Arvio" reference={estimate} offer={offerCents} />}
+          <button
+            type="button"
+            className="btn btn-secondary btn-block"
+            onClick={() => {
+              setOfferAmount(offerCents !== null ? centsToInput(offerCents) : '');
+              setMode('offer');
+            }}
+          >
+            Tallenna tarjous muistiin
+          </button>
+          {sameOffers.length > 0 && (
+            <p className="muted small">
+              Samoille korteille tallennettu: {sameOffers.map((o) => `${o.buyer || 'ostaja'} ${formatEuro(o.amountCents)}`).join(', ')}
+            </p>
+          )}
 
           {match && (
             <div className="match-box">
