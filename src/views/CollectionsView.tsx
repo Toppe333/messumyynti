@@ -6,8 +6,8 @@ import { collectionShortages, collectionValue } from '../lib/calc';
 import { centsToInput, formatEuro, parseEuro } from '../lib/money';
 import { addCollectionToSelection, deleteCollection, setSelection, toggleSelected, updateCollection } from '../lib/ops';
 import type { Card, Collection, Offer, Selection } from '../lib/types';
-import { cardShares, offersForCollection } from '../lib/offers';
-import { BasisToggle, OfferExplainer, OfferRow, OfferSheet, OffersListSheet, useOfferBasis } from './Offers';
+import { cardShares } from '../lib/offers';
+import { CollectionOffers, OfferSheet, OffersListSheet, useOfferBasis } from './Offers';
 
 const korttia = (n: number) => (n === 1 ? '1 kortti' : `${n} korttia`);
 
@@ -26,11 +26,12 @@ export function CollectionsView(props: { collections: Collection[]; offers: Offe
     toast(short.length ? `Lisätty valintaan: ${c.name}. ${korttia(short.length)} ei riitä varastossa.` : `Lisätty valintaan: ${c.name}`);
   }
 
-  const offersButton = props.offers.length > 0 && (
+  // Kun avoimia tarjouksia on, ne löytyvät alapalkin Tarjoukset-välilehdeltä.
+  const offersButton = props.offers.length > 0 && openCount === 0 && (
     <button type="button" className="offers-entry" onClick={() => setShowOffers(true)}>
       <span className="card-name">Tarjoukset</span>
       <span className="card-sub">
-        {openCount === 1 ? '1 avoin' : `${openCount} avointa`} · {props.offers.length} yhteensä
+        Ei avoimia · {props.offers.length} hyväksyttyä tai hylättyä
       </span>
       <span aria-hidden>›</span>
     </button>
@@ -118,13 +119,6 @@ function CollectionSheet(props: {
 }) {
   const c = props.collection;
   const [basis, setBasis] = useOfferBasis();
-  const [showClosed, setShowClosed] = useState(false);
-  const evs = offersForCollection(c, props.offers, props.cardsById, basis);
-  const openEvs = evs.filter((e) => e.offer.status === 'open');
-  const closedEvs = evs.filter((e) => e.offer.status !== 'open');
-  // "Paras suhde" vain tarjouksille, jotka ovat kokonaan kokoelman sisällä.
-  const insideOpen = openEvs.filter((e) => e.relation === 'inside' && e.ratioPercent !== null);
-  const bestId = insideOpen.length > 1 ? insideOpen[0].offer.id : null;
   const shares = cardShares(c, props.cardsById, basis);
   const [editing, setEditing] = useState<Card | null>(null);
   const colIds = c.items.map((i) => i.cardId);
@@ -226,34 +220,7 @@ function CollectionSheet(props: {
       </ul>
       {editing && <CardForm key={editing.id} card={editing} allCards={props.cards} onClose={() => setEditing(null)} />}
       <section className="offers-section">
-        <h3 className="list-head">Tarjoukset ({evs.length})</h3>
-        {evs.length === 0 ? (
-          <p className="muted small">Ei tarjouksia näille korteille. Valitse kortit, kirjoita ostajan tarjous valintaan ja paina ”Tallenna tarjous muistiin”.</p>
-        ) : (
-          <>
-            <BasisToggle basis={basis} onChange={setBasis} />
-            <OfferExplainer basis={basis} inCollection />
-            <ul className="offer-list">
-              {openEvs.map((e) => (
-                <OfferRow key={e.offer.id} ev={e} col={e} best={e.offer.id === bestId} basis={basis} cardsById={props.cardsById} onOpen={() => props.onOpenOffer(e.offer)} />
-              ))}
-            </ul>
-            {closedEvs.length > 0 && (
-              <>
-                <button type="button" className="btn-link" onClick={() => setShowClosed((v) => !v)}>
-                  {showClosed ? 'Piilota' : 'Näytä'} hyväksytyt ja hylätyt ({closedEvs.length})
-                </button>
-                {showClosed && (
-                  <ul className="offer-list">
-                    {closedEvs.map((e) => (
-                      <OfferRow key={e.offer.id} ev={e} col={e} basis={basis} cardsById={props.cardsById} onOpen={() => props.onOpenOffer(e.offer)} />
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </>
-        )}
+        <CollectionOffers collection={c} offers={props.offers} cardsById={props.cardsById} basis={basis} setBasis={setBasis} onOpenOffer={props.onOpenOffer} />
       </section>
       <div className="danger-zone">
         <ConfirmButton

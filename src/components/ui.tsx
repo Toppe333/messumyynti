@@ -4,23 +4,90 @@ import { parseEuro } from '../lib/money';
 
 // ---------- Paneeli (modaali, nousee alhaalta) ----------
 
+const CLOSE_DISTANCE = 90;
+
 export function Sheet(props: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; tall?: boolean }) {
   const { onClose } = props;
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  // Sulku pyyhkäisemällä alas: otsikosta aina, sisällöstä silloin kun se on vieritetty ylös asti.
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    const body = bodyRef.current;
+    if (!sheet || !body) return;
+    let drag: { y0: number; t0: number; dy: number; active: boolean } | null = null;
+    const reset = () => {
+      sheet.style.transition = 'transform 0.18s ease-out';
+      sheet.style.transform = '';
+    };
+    const start = (e: TouchEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.touches.length !== 1 || t.closest('input, textarea, select')) return;
+      if (body.contains(t) && body.scrollTop > 0) return;
+      drag = { y0: e.touches[0].clientY, t0: Date.now(), dy: 0, active: false };
+    };
+    const move = (e: TouchEvent) => {
+      if (!drag) return;
+      const dy = e.touches[0].clientY - drag.y0;
+      if (!drag.active) {
+        if (dy < 0 || (body.contains(e.target as Node) && body.scrollTop > 0)) {
+          drag = null;
+          return;
+        }
+        if (dy < 8) return;
+        drag.active = true;
+      }
+      drag.dy = Math.max(0, dy);
+      e.preventDefault();
+      sheet.style.transition = 'none';
+      sheet.style.transform = `translateY(${drag.dy}px)`;
+    };
+    const end = () => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      if (!d.active) return;
+      const fast = d.dy > 40 && Date.now() - d.t0 < 250;
+      if (d.dy > CLOSE_DISTANCE || fast) {
+        sheet.style.transition = 'transform 0.15s ease-in';
+        sheet.style.transform = 'translateY(100%)';
+        setTimeout(() => closeRef.current(), 140);
+      } else reset();
+    };
+    sheet.addEventListener('touchstart', start, { passive: true });
+    sheet.addEventListener('touchmove', move, { passive: false });
+    sheet.addEventListener('touchend', end);
+    sheet.addEventListener('touchcancel', end);
+    return () => {
+      sheet.removeEventListener('touchstart', start);
+      sheet.removeEventListener('touchmove', move);
+      sheet.removeEventListener('touchend', end);
+      sheet.removeEventListener('touchcancel', end);
+    };
+  }, []);
+
   return createPortal(
     <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`sheet${props.tall ? ' sheet-tall' : ''}`} role="dialog" aria-modal="true" aria-label={props.title}>
+      <div ref={sheetRef} className={`sheet${props.tall ? ' sheet-tall' : ''}`} role="dialog" aria-modal="true" aria-label={props.title}>
+        <div className="sheet-handle" aria-hidden />
         <header className="sheet-head">
           <h2>{props.title}</h2>
           <button type="button" className="btn-icon" onClick={onClose} aria-label="Sulje">
             ✕
           </button>
         </header>
-        <div className="sheet-body">{props.children}</div>
+        <div ref={bodyRef} className="sheet-body">
+          {props.children}
+        </div>
         {props.footer && <footer className="sheet-foot">{props.footer}</footer>}
       </div>
     </div>,

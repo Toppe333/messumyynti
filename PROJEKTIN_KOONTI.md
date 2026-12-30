@@ -23,6 +23,7 @@ Versio 0.1.0 on julkaistu osoitteessa https://toppe333.github.io/messumyynti/ (r
 | Kortin pysyvä id näkyy pienenä muokkauslomakkeen alalaidassa | ✅ |
 | Tarjoukset: tallennus valinnasta, vertailu kokoelmassa, hyväksy ja myy, hylkää | ✅ |
 | Käytettävyyskierros 30.12.: tunniste tekstinä nimen perässä, poistoissa vahvistus ja 1,5 s Kumoa, kokoelman kortit valittavissa ja muokattavissa, suodattimet napeilla | ✅ |
+| Paneelien sulku pyyhkäisemällä, taustan vierityksen esto, kuntoluokat PO → NM, Tarjoukset-välilehti kokoelmittain | ✅ |
 | Korttilistan leveyskorjaus (pitkät nimet) | ✅ |
 | Hintojen massapäivitys: muutos €/% suurin ensin, Valitse kaikki / Ei mitään | ✅ |
 
@@ -79,6 +80,10 @@ src/components/ yhteiset osat: paneeli, rahakenttä, määräsäädin, ilmoituks
 - **Poistot valinnasta** (✕, Tyhjennä, kokoelman Poista valinnat) vaativat toisen napautuksen, ja niiden jälkeen näkyy Kumoa 1,5 sekunnin ajan.
 - **Suodattimet** ovat nappeja eivätkä alasvetovalikoita: iPhonen kotinäyttösovelluksessa valikko aukesi vasta toisella napautuksella. Loppuneet kortit piilotetaan oletuksena (vanhat tallennetut suodattimet päivitetään kerran).
 - Valinnan kokoelmaosuma ("Vastaa kokoelmaa") poistettiin käyttäjän pyynnöstä; pakettihintavertailu ei siksi enää näy valinnassa.
+- **Paneelit** sulkeutuvat pyyhkäisemällä alas otsikosta, tai sisällöstä kun se on vieritetty ylös asti. Alla oleva sivu ei vierity paneelin ollessa auki.
+- **Kuntoluokat** näytetään huonoimmasta parhaaseen: PO, PL, LP, GD, EX, NM.
+- **Tarjoukset-välilehti** näkyy alapalkissa, kun avoimia tarjouksia on vähintään yksi (merkissä avointen määrä). Välilehti kokoaa tarjoukset kokoelmittain (avointen määrä, paras suhde, kokoelman arvo); kokoelmaa napauttamalla avautuu sen tarjousten vertailu ja korttien arvot ja osuudet. Kokoelmattomat tarjoukset ovat ryhmässä "Muut tarjoukset".
+- **Muistiinpanot CSV:ssä**: rivinvaihdot säilyvät, kun kenttä on lainausmerkeissä. Claude kirjoittaa hintamuistiinpanot monirivisinä eikä merkitse dollarihintoja.
 - **Pakettihinta** on vertailukohtana vain, kun valinta vastaa kokoelmaa täsmälleen (samat kortit, samat määrät).
 - **Myynti** kopioi nimen, määrän ja hinta-arvion myyntihetkeltä. Lisäksi tallennetaan `cardId`, jotta peruminen palauttaa oikean kortin. Loppunut kortti jää listaan "Loppu"-merkinnällä.
 - **Myynnin peruminen** koskee viimeisintä myyntiä. Jos kortti on poistettu välissä, sitä ei voi palauttaa, ja käyttäjälle kerrotaan siitä.

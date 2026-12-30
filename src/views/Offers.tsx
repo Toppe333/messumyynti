@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { ConfirmButton, MoneyInput, Sheet, TagText, useToast } from '../components/ui';
 import { centsToInput, formatEuro, parseEuro } from '../lib/money';
-import { evaluateOffer, sortOffers, type CollectionOfferEval, type OfferEval, type ValueBasis } from '../lib/offers';
+import { cardShares, cardValue, evaluateOffer, offersForCollection, sortOffers, type CollectionOfferEval, type OfferEval, type ValueBasis } from '../lib/offers';
 import { acceptOffer, deleteOffer, loadOfferToSelection, rejectOffer, reopenOffer, SaleError, undoLastSale, updateOffer } from '../lib/ops';
-import type { Card, Offer, OfferItem } from '../lib/types';
+import type { Card, Collection, Offer, OfferItem } from '../lib/types';
 import { loadOfferBasis, saveOfferBasis } from '../prefs';
 
 export function useOfferBasis(): [ValueBasis, (b: ValueBasis) => void] {
@@ -336,5 +336,182 @@ export function OfferSheet(props: { offer: Offer; cardsById: Map<string, Card>; 
         {o.status === 'accepted' && <p className="muted small">Tarjouksen poisto ei poista myyntiä.</p>}
       </div>
     </Sheet>
+  );
+}
+
+/** Yhden kokoelman tarjoukset vertailtuna: avoimet parhaasta alkaen, sitten suljetut. */
+export function CollectionOffers(props: {
+  collection: Collection;
+  offers: Offer[];
+  cardsById: Map<string, Card>;
+  basis: ValueBasis;
+  setBasis: (b: ValueBasis) => void;
+  onOpenOffer: (o: Offer) => void;
+}) {
+  const [showClosed, setShowClosed] = useState(false);
+  const { basis } = props;
+  const evs = offersForCollection(props.collection, props.offers, props.cardsById, basis);
+  const openEvs = evs.filter((e) => e.offer.status === 'open');
+  const closedEvs = evs.filter((e) => e.offer.status !== 'open');
+  // "Paras suhde" vain tarjouksille, jotka ovat kokonaan kokoelman sisällä.
+  const insideOpen = openEvs.filter((e) => e.relation === 'inside' && e.ratioPercent !== null);
+  const bestId = insideOpen.length > 1 ? insideOpen[0].offer.id : null;
+  return (
+    <>
+      <h3 className="list-head">Tarjoukset ({evs.length})</h3>
+      {evs.length === 0 ? (
+        <p className="muted small">Ei tarjouksia näille korteille. Valitse kortit, kirjoita ostajan tarjous valintaan ja paina ”Tallenna tarjous muistiin”.</p>
+      ) : (
+        <>
+          <BasisToggle basis={basis} onChange={props.setBasis} />
+          <OfferExplainer basis={basis} inCollection />
+          <ul className="offer-list">
+            {openEvs.map((e) => (
+              <OfferRow key={e.offer.id} ev={e} col={e} best={e.offer.id === bestId} basis={basis} cardsById={props.cardsById} onOpen={() => props.onOpenOffer(e.offer)} />
+            ))}
+          </ul>
+          {closedEvs.length > 0 && (
+            <>
+              <button type="button" className="btn-link" onClick={() => setShowClosed((v) => !v)}>
+                {showClosed ? 'Piilota' : 'Näytä'} hyväksytyt ja hylätyt ({closedEvs.length})
+              </button>
+              {showClosed && (
+                <ul className="offer-list">
+                  {closedEvs.map((e) => (
+                    <OfferRow key={e.offer.id} ev={e} col={e} basis={basis} cardsById={props.cardsById} onOpen={() => props.onOpenOffer(e.offer)} />
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+interface Group {
+  collection: Collection;
+  evs: CollectionOfferEval[];
+  open: CollectionOfferEval[];
+  best: CollectionOfferEval | undefined;
+}
+
+/** Tarjoukset-välilehti: ensin kokoelmittain koottuna, sitten yhden kokoelman vertailu. */
+export function OffersView(props: { collections: Collection[]; offers: Offer[]; cardsById: Map<string, Card> }) {
+  const [basis, setBasis] = useOfferBasis();
+  const [groupId, setGroupId] = useState<string | null>(null);
+  const [offerId, setOfferId] = useState<string | null>(null);
+  const [showOther, setShowOther] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+
+  const groups: Group[] = props.collections
+    .map((collection) => {
+      const evs = offersForCollection(collection, props.offers, props.cardsById, basis);
+      const open = evs.filter((e) => e.offer.status === 'open');
+      const best = open.find((e) => e.relation === 'inside' && e.ratioPercent !== null);
+      return { collection, evs, open, best };
+    })
+    .filter((g) => g.evs.length > 0)
+    .sort((a, b) => b.open.length - a.open.length || a.collection.name.localeCompare(b.collection.name, 'fi'));
+
+  const inSomeCollection = new Set(props.collections.flatMap((c) => c.items.map((i) => i.cardId)));
+  const other = props.offers.filter((o) => !o.items.some((i) => inSomeCollection.has(i.cardId)));
+  const otherOpen = other.filter((o) => o.status === 'open').length;
+
+  const group = groups.find((g) => g.collection.id === groupId);
+  const offer = props.offers.find((o) => o.id === offerId);
+
+  return (
+    <>
+      <h1 className="view-title">Tarjoukset</h1>
+      <BasisToggle basis={basis} onChange={setBasis} />
+      {groups.length === 0 && other.length === 0 && <p className="empty small">Ei tarjouksia.</p>}
+      <ul className="offer-groups">
+        {groups.map((g) => (
+          <li key={g.collection.id}>
+            <button type="button" className={`offer-group${g.open.length === 0 ? ' closed' : ''}`} onClick={() => setGroupId(g.collection.id)}>
+              <span className="offer-group-head">
+                <span className="card-name">{g.collection.name}</span>
+                <span className="offer-group-count">{g.open.length === 1 ? '1 avoin' : `${g.open.length} avointa`}</span>
+              </span>
+              {g.best ? (
+                <span className="card-sub">
+                  Paras suhde: {[g.best.offer.label, g.best.offer.buyer].filter(Boolean).join(' · ') || 'tarjous'} {formatEuro(g.best.offer.amountCents)} ={' '}
+                  <strong>{g.best.ratioPercent} %</strong> {basisWord(basis)}
+                </span>
+              ) : (
+                <span className="card-sub">{g.open.length ? 'Avoimet tarjoukset sisältävät myös muita kortteja' : 'Ei avoimia tarjouksia'}</span>
+              )}
+              <span className="card-sub">
+                Kokoelman arvo {formatEuro(g.evs[0].collectionValueCents)} · tarjouksia yhteensä {g.evs.length}
+              </span>
+            </button>
+          </li>
+        ))}
+        {other.length > 0 && (
+          <li>
+            <button type="button" className={`offer-group${otherOpen === 0 ? ' closed' : ''}`} onClick={() => setShowOther(true)}>
+              <span className="offer-group-head">
+                <span className="card-name">Muut tarjoukset</span>
+                <span className="offer-group-count">{otherOpen === 1 ? '1 avoin' : `${otherOpen} avointa`}</span>
+              </span>
+              <span className="card-sub">Kortit eivät kuulu mihinkään kokoelmaan</span>
+            </button>
+          </li>
+        )}
+      </ul>
+      {props.offers.length > 0 && (
+        <button type="button" className="btn btn-secondary btn-block" onClick={() => setShowAll(true)}>
+          Kaikki tarjoukset listana ({props.offers.length})
+        </button>
+      )}
+
+      {offer ? (
+        <OfferSheet key={offer.id} offer={offer} cardsById={props.cardsById} onClose={() => setOfferId(null)} />
+      ) : group ? (
+        <Sheet title={`${group.collection.name}: tarjoukset`} onClose={() => setGroupId(null)} tall>
+          <CollectionOffers collection={group.collection} offers={props.offers} cardsById={props.cardsById} basis={basis} setBasis={setBasis} onOpenOffer={(o) => setOfferId(o.id)} />
+          <CardShares collection={group.collection} cardsById={props.cardsById} basis={basis} />
+        </Sheet>
+      ) : showOther ? (
+        <OffersListSheet offers={other} cardsById={props.cardsById} onOpen={(o) => setOfferId(o.id)} onClose={() => setShowOther(false)} />
+      ) : (
+        showAll && <OffersListSheet offers={props.offers} cardsById={props.cardsById} onOpen={(o) => setOfferId(o.id)} onClose={() => setShowAll(false)} />
+      )}
+    </>
+  );
+}
+
+/** Kokoelman korttien arvot ja osuudet: vertailun pohja näkyviin. */
+function CardShares(props: { collection: Collection; cardsById: Map<string, Card>; basis: ValueBasis }) {
+  const [open, setOpen] = useState(false);
+  const shares = cardShares(props.collection, props.cardsById, props.basis);
+  return (
+    <section>
+      <button type="button" className="btn-link" onClick={() => setOpen((v) => !v)}>
+        {open ? 'Piilota' : 'Näytä'} korttien arvot ja osuudet kokoelmasta
+      </button>
+      {open && (
+        <ul className="share-list">
+          {props.collection.items.map((it) => {
+            const c = props.cardsById.get(it.cardId);
+            if (!c) return null;
+            return (
+              <li key={it.cardId}>
+                <span>
+                  {c.name}
+                  <TagText tag={c.tag} />
+                  {it.quantity > 1 && ` × ${it.quantity}`}
+                </span>
+                <span>
+                  {formatEuro(cardValue(c, props.basis) * it.quantity)} · {shares.get(it.cardId) ?? '–'} %
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }

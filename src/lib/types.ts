@@ -1,4 +1,5 @@
-export const CONDITIONS = ['NM', 'EX', 'GD', 'LP', 'PL', 'PO'] as const;
+/** Kuntoluokat huonoimmasta parhaaseen (näytetään vasemmalta oikealle). */
+export const CONDITIONS = ['PO', 'PL', 'LP', 'GD', 'EX', 'NM'] as const;
 export type Condition = (typeof CONDITIONS)[number];
 
 /** Rahasummat ovat aina sentteinä kokonaislukuina. */
