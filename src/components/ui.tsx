@@ -87,7 +87,7 @@ export function Stepper(props: { value: number; min?: number; max?: number; onCh
 
 // ---------- Kaksivaiheinen vahvistus ----------
 
-export function ConfirmButton(props: { label: string; confirmLabel: string; onConfirm: () => void; className?: string; disabled?: boolean }) {
+export function ConfirmButton(props: { label: string; confirmLabel: string; onConfirm: () => void; className?: string; disabled?: boolean; ariaLabel?: string }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!armed) return;
@@ -99,6 +99,7 @@ export function ConfirmButton(props: { label: string; confirmLabel: string; onCo
       type="button"
       disabled={props.disabled}
       className={`${props.className ?? 'btn btn-danger-outline'}${armed ? ' armed' : ''}`}
+      aria-label={armed ? undefined : props.ariaLabel}
       onClick={() => {
         if (armed) {
           setArmed(false);
@@ -163,22 +164,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Oma tunniste merkkinä nimen edessä, esim. [a]. */
-export function TagBadge(props: { tag?: string }) {
+/** Oma tunniste tekstinä nimen perässä, esim. "Ditto (Charmander) [a]". */
+export function TagText(props: { tag?: string }) {
   if (!props.tag) return null;
-  return (
-    <span className="tag-badge" aria-label={`tunniste ${props.tag}`}>
-      {props.tag}
-    </span>
-  );
+  return <span className="tag-text"> [{props.tag}]</span>;
 }
 
 /** Kortin nimi ja tunniste. */
 export function CardName(props: { card: { name: string; tag?: string } }) {
   return (
     <span className="card-name">
-      <TagBadge tag={props.card.tag} />
       {props.card.name}
+      <TagText tag={props.card.tag} />
     </span>
   );
 }
+
+/** Kumoa-painikkeen näkyvyys poiston jälkeen. */
+export const UNDO_MS = 1500;

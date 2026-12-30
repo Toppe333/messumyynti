@@ -5,9 +5,8 @@ import { formatIsoDate, hasMarket, marketRange, priceVsMedian, safeUrl } from '.
 import { formatEuro } from '../lib/money';
 import { centsToInput, parseEuro } from '../lib/money';
 import { CONDITIONS, type Card, type CardInput, type Condition } from '../lib/types';
-import { ConfirmButton, MoneyInput, Sheet, Stepper, useToast } from './ui';
+import { ConfirmButton, MoneyInput, Sheet, useToast } from './ui';
 
-const COMMON_LANGUAGES = ['EN', 'JP', 'DE', 'FR', 'IT', 'ES', 'PT', 'KO', 'ZH', 'FI'];
 
 interface Draft {
   tag: string;
@@ -28,7 +27,8 @@ function toDraft(c?: Card, keep?: Pick<Draft, 'set' | 'language' | 'condition' |
     name: c?.name ?? '',
     set: c?.set ?? keep?.set ?? '',
     number: c?.number ?? '',
-    language: c?.language ?? keep?.language ?? 'EN',
+    // Kieli on aina EN; muokatessa säilytetään kortin oma arvo.
+    language: c?.language ?? 'EN',
     condition: c?.condition ?? keep?.condition ?? 'NM',
     price: c ? centsToInput(c.priceCents) : '',
     floor: c ? centsToInput(c.floorCents) : '',
@@ -46,7 +46,6 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
   const toast = useToast();
 
   const sets = useMemo(() => [...new Set(props.allCards.map((c) => c.set).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fi')), [props.allCards]);
-  const languages = useMemo(() => [...new Set([...props.allCards.map((c) => c.language).filter(Boolean), ...COMMON_LANGUAGES])], [props.allCards]);
 
   const priceCents = parseEuro(d.price);
   const floorCents = d.floor.trim() === '' ? null : parseEuro(d.floor);
@@ -133,8 +132,12 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
           <input id="f-name" ref={nameRef} value={d.name} onChange={(e) => set('name', e.target.value)} autoFocus={!editing} autoComplete="off" enterKeyHint="next" aria-invalid={tried && !!errors.name} />
           {tried && errors.name && <p className="field-error">{errors.name}</p>}
         </div>
-        <div className="field-row">
-          <div className="field grow">
+        {editing ? (
+          <p className="card-set-line">
+            <span className="label">Setti</span> {d.set || '–'}
+          </p>
+        ) : (
+          <div className="field">
             <label htmlFor="f-set">Setti</label>
             <input id="f-set" list="dl-sets" value={d.set} onChange={(e) => set('set', e.target.value)} autoComplete="off" />
             <datalist id="dl-sets">
@@ -143,20 +146,11 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
               ))}
             </datalist>
           </div>
-          <div className="field w-num">
-            <label htmlFor="f-num">Numero</label>
-            <input id="f-num" value={d.number} onChange={(e) => set('number', e.target.value)} autoComplete="off" />
-          </div>
-        </div>
+        )}
         <div className="field-row">
           <div className="field grow">
-            <label htmlFor="f-lang">Kieli</label>
-            <input id="f-lang" list="dl-langs" value={d.language} onChange={(e) => set('language', e.target.value)} autoComplete="off" />
-            <datalist id="dl-langs">
-              {languages.map((s) => (
-                <option key={s} value={s} />
-              ))}
-            </datalist>
+            <label htmlFor="f-num">Numero</label>
+            <input id="f-num" value={d.number} onChange={(e) => set('number', e.target.value)} autoComplete="off" />
           </div>
           <div className="field w-tag">
             <label htmlFor="f-tag">Oma tunniste</label>
@@ -194,12 +188,8 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
         {floorCents !== null && priceCents !== null && floorCents > priceCents && <p className="field-hint warn">Alaraja on suurempi kuin hinta-arvio.</p>}
         {props.card && <MarketBox card={props.card} condition={d.condition} priceCents={priceCents} onUseMedian={(v) => set('price', centsToInput(v))} />}
         <div className="field">
-          <span className="label">Kappalemäärä</span>
-          <Stepper label="Kappalemäärä" value={d.quantity} min={0} onChange={(v) => set('quantity', v)} />
-        </div>
-        <div className="field">
           <label htmlFor="f-note">Muistiinpano</label>
-          <textarea id="f-note" rows={2} value={d.note} onChange={(e) => set('note', e.target.value)} />
+          <textarea id="f-note" rows={6} value={d.note} onChange={(e) => set('note', e.target.value)} />
         </div>
         <button type="submit" hidden />
         {editing && (

@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { CardForm } from '../components/CardForm';
-import { CardName, Sheet, useToast } from '../components/ui';
+import { CardRow } from '../components/CardRow';
+import { ConfirmButton, Sheet, UNDO_MS, useToast } from '../components/ui';
 import { searchCards } from '../lib/calc';
-import { formatEuro } from '../lib/money';
-import { selectMany, toggleSelected } from '../lib/ops';
+import { clearSelection, selectMany, setSelection, toggleSelected } from '../lib/ops';
 import { CONDITIONS, type Card, type Collection, type Selection } from '../lib/types';
 import { activeFilterCount, DEFAULT_FILTERS, loadFilters, saveFilters, SORT_LABELS, type Filters, type SortKey } from '../prefs';
 
@@ -50,7 +50,6 @@ export function CardsView(props: { cards: Card[]; collections: Collection[]; sel
       (c) =>
         (!inCollection || inCollection.has(c.id)) &&
         (!f.set || c.set === f.set) &&
-        (!f.language || c.language === f.language) &&
         (f.conditions.length === 0 || f.conditions.includes(c.condition)) &&
         (f.showSoldOut || c.quantity > 0),
     );
@@ -59,6 +58,12 @@ export function CardsView(props: { cards: Card[]; collections: Collection[]; sel
 
   const selectableVisible = visible.filter((c) => c.quantity > 0 && props.selection[c.id] === undefined);
   const nFilters = activeFilterCount(effFilters);
+  const nSelected = Object.keys(props.selection).length;
+
+  async function clearAll() {
+    const prev = await clearSelection();
+    toast('Valinnat tyhjennetty', { action: { label: 'Kumoa', run: () => setSelection(prev) }, duration: UNDO_MS });
+  }
 
   const form = editing && <CardForm key="card-form" card={editing === 'new' ? undefined : editing} allCards={props.cards} onClose={() => setEditing(null)} />;
 
@@ -112,9 +117,12 @@ export function CardsView(props: { cards: Card[]; collections: Collection[]; sel
         <span>
           {visible.length === props.cards.length ? (visible.length === 1 ? '1 kortti' : `${visible.length} korttia`) : `${visible.length} / ${props.cards.length} korttia`}
         </span>
-        <button type="button" className="btn-link" disabled={selectableVisible.length === 0} onClick={() => selectMany(visible.map((c) => c.id))}>
-          Valitse kaikki näkyvät{selectableVisible.length > 0 ? ` (${selectableVisible.length})` : ''}
+      </div>
+      <div className="list-actions">
+        <button type="button" className="btn btn-secondary" disabled={selectableVisible.length === 0} onClick={() => selectMany(visible.map((c) => c.id))}>
+          Valitse kaikki{selectableVisible.length > 0 ? ` (${selectableVisible.length})` : ''}
         </button>
+        {nSelected > 0 && <ConfirmButton className="btn btn-danger-outline" label={`Tyhjennä (${nSelected})`} confirmLabel="Vahvista tyhjennys" onConfirm={clearAll} />}
       </div>
 
       {visible.length === 0 ? (
@@ -135,58 +143,58 @@ export function CardsView(props: { cards: Card[]; collections: Collection[]; sel
         </div>
       ) : (
         <ul className="card-list">
-          {visible.map((c) => {
-            const sel = props.selection[c.id];
-            const soldOut = c.quantity <= 0;
-            return (
-              <li key={c.id} className={`card-row${sel !== undefined ? ' selected' : ''}${soldOut ? ' sold-out' : ''}`}>
-                <button
-                  type="button"
-                  className="card-main"
-                  aria-pressed={sel !== undefined}
-                  onClick={() => {
-                    if (soldOut && sel === undefined) toast('Kortti on loppu varastosta.');
-                    else toggleSelected(c.id);
-                  }}
-                >
-                  <span className="check" aria-hidden>
-                    {sel !== undefined ? '✓' : ''}
-                  </span>
-                  <span className="card-text">
-                    <CardName card={c} />
-                    <span className="card-sub">{[c.set, c.number && `#${c.number}`, c.language, c.condition].filter(Boolean).join(' · ')}</span>
-                  </span>
-                  <span className="card-right">
-                    <span className="card-price">{formatEuro(c.priceCents)}</span>
-                    <span className="card-qty">{soldOut ? 'Loppu' : sel !== undefined ? `${sel}/${c.quantity} valittu` : `${c.quantity} kpl`}</span>
-                  </span>
-                </button>
-                <button type="button" className="card-edit" onClick={() => setEditing(c)} aria-label={`Muokkaa: ${c.name}${c.tag ? ` [${c.tag}]` : ''}`}>
-                  ✎
-                </button>
-              </li>
-            );
-          })}
+          {visible.map((c) => (
+            <CardRow
+              key={c.id}
+              card={c}
+              selected={props.selection[c.id] !== undefined}
+              qty={props.selection[c.id]}
+              onToggle={() => {
+                if (c.quantity <= 0 && props.selection[c.id] === undefined) toast('Kortti on loppu varastosta.');
+                else toggleSelected(c.id);
+              }}
+              onEdit={() => setEditing(c)}
+            />
+          ))}
         </ul>
       )}
-      <button type="button" className="fab" onClick={() => setEditing('new')} aria-label="Lisää kortti">
-        +
-      </button>
+      {nSelected === 0 && (
+        <button type="button" className="fab" onClick={() => setEditing('new')} aria-label="Lisää kortti">
+          +
+        </button>
+      )}
       {form}
       {showFilters && <FilterSheet cards={props.cards} collections={props.collections} filters={effFilters} onChange={setFilters} onClose={() => setShowFilters(false)} />}
     </>
   );
 }
 
+/** Valinta napeilla. Korvaa alasvetovalikon, joka iPhonen kotinäyttösovelluksessa aukesi vasta toisella napautuksella. */
+function ChipPick<T extends string>(props: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <div className="field">
+      <span className="label">{props.label}</span>
+      <div className="chip-pick" role="radiogroup" aria-label={props.label}>
+        {props.options.map(([v, l]) => (
+          <button type="button" key={v} role="radio" aria-checked={props.value === v} className={props.value === v ? 'on' : ''} onClick={() => props.onChange(v)}>
+            {l}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function FilterSheet(props: { cards: Card[]; collections: Collection[]; filters: Filters; onChange: (f: Filters) => void; onClose: () => void }) {
   const f = props.filters;
   const sets = [...new Set(props.cards.map((c) => c.set).filter(Boolean))].sort(collator.compare);
-  const langs = [...new Set(props.cards.map((c) => c.language).filter(Boolean))].sort(collator.compare);
+  const cols = [...props.collections].sort((a, b) => collator.compare(a.name, b.name));
   const up = (p: Partial<Filters>) => props.onChange({ ...f, ...p });
   return (
     <Sheet
       title="Suodatus ja järjestys"
       onClose={props.onClose}
+      tall
       footer={
         <div className="btn-row">
           <button type="button" className="btn btn-secondary" onClick={() => props.onChange({ ...DEFAULT_FILTERS, sort: f.sort })}>
@@ -199,49 +207,16 @@ function FilterSheet(props: { cards: Card[]; collections: Collection[]; filters:
       }
     >
       <div className="form">
-        <div className="field">
-          <label htmlFor="flt-sort">Järjestys</label>
-          <select id="flt-sort" value={f.sort} onChange={(e) => up({ sort: e.target.value as SortKey })}>
-            {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
-              <option key={k} value={k}>
-                {SORT_LABELS[k]}
-              </option>
-            ))}
-          </select>
-        </div>
-        {props.collections.length > 0 && (
-          <div className="field">
-            <label htmlFor="flt-col">Kokoelma</label>
-            <select id="flt-col" value={f.collection} onChange={(e) => up({ collection: e.target.value })}>
-              <option value="">Kaikki kortit</option>
-              {[...props.collections]
-                .sort((a, b) => collator.compare(a.name, b.name))
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.items.length})
-                  </option>
-                ))}
-            </select>
-          </div>
+        <ChipPick label="Järjestys" value={f.sort} options={(Object.keys(SORT_LABELS) as SortKey[]).map((k) => [k, SORT_LABELS[k]])} onChange={(v) => up({ sort: v })} />
+        {cols.length > 0 && (
+          <ChipPick
+            label="Kokoelma"
+            value={f.collection}
+            options={[['', 'Kaikki kortit'], ...cols.map((c): [string, string] => [c.id, `${c.name} (${c.items.length})`])]}
+            onChange={(v) => up({ collection: v })}
+          />
         )}
-        <div className="field">
-          <label htmlFor="flt-set">Setti</label>
-          <select id="flt-set" value={f.set} onChange={(e) => up({ set: e.target.value })}>
-            <option value="">Kaikki setit</option>
-            {sets.map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="flt-lang">Kieli</label>
-          <select id="flt-lang" value={f.language} onChange={(e) => up({ language: e.target.value })}>
-            <option value="">Kaikki kielet</option>
-            {langs.map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-        </div>
+        {sets.length > 1 && <ChipPick label="Setti" value={f.set} options={[['', 'Kaikki setit'], ...sets.map((x): [string, string] => [x, x])]} onChange={(v) => up({ set: v })} />}
         <div className="field">
           <span className="label">Kunto</span>
           <div className="segmented">

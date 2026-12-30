@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ConfirmButton, MoneyInput, Sheet, TagBadge, useToast } from '../components/ui';
+import { ConfirmButton, MoneyInput, Sheet, TagText, useToast } from '../components/ui';
 import { centsToInput, formatEuro, parseEuro } from '../lib/money';
 import { evaluateOffer, sortOffers, type CollectionOfferEval, type OfferEval, type ValueBasis } from '../lib/offers';
 import { acceptOffer, deleteOffer, loadOfferToSelection, rejectOffer, reopenOffer, SaleError, undoLastSale, updateOffer } from '../lib/ops';
@@ -57,11 +57,17 @@ export function OfferCards(props: { items: OfferItem[]; cardsById: Map<string, C
       {[...groups].map(([name, g], i) => (
         <span key={name}>
           {i > 0 && ' · '}
-          {name}{' '}
-          {g.tags.sort((a, b) => a.localeCompare(b, 'fi', { numeric: true })).map((t) => (
-            <TagBadge key={t} tag={t} />
-          ))}
-          {g.untagged > 1 && `× ${g.untagged}`}
+          {name}
+          {g.tags.length > 0 && (
+            <span className="tag-text">
+              {' '}
+              {g.tags
+                .sort((a, b) => a.localeCompare(b, 'fi', { numeric: true }))
+                .map((t) => `[${t}]`)
+                .join(' ')}
+            </span>
+          )}
+          {g.untagged > 1 && ` × ${g.untagged}`}
         </span>
       ))}
     </span>
@@ -286,8 +292,8 @@ export function OfferSheet(props: { offer: Offer; cardsById: Map<string, Card>; 
             <li key={it.cardId} className="sel-row">
               <div className="sel-text">
                 <span className="card-name">
-                  <TagBadge tag={c ? c.tag : it.tag} />
                   {c?.name ?? it.name}
+                  <TagText tag={c ? c.tag : it.tag} />
                 </span>
                 <span className="card-sub">
                   {c ? [c.set, c.number && `#${c.number}`, c.condition].filter(Boolean).join(' · ') : 'poistettu kortti'}

@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import { CardName, ConfirmButton, MoneyInput, Sheet, useToast } from '../components/ui';
+import { CardForm } from '../components/CardForm';
+import { CardRow } from '../components/CardRow';
+import { ConfirmButton, MoneyInput, Sheet, UNDO_MS, useToast } from '../components/ui';
 import { collectionShortages, collectionValue } from '../lib/calc';
 import { centsToInput, formatEuro, parseEuro } from '../lib/money';
-import { addCollectionToSelection, deleteCollection, updateCollection } from '../lib/ops';
-import type { Card, Collection, Offer } from '../lib/types';
+import { addCollectionToSelection, deleteCollection, setSelection, toggleSelected, updateCollection } from '../lib/ops';
+import type { Card, Collection, Offer, Selection } from '../lib/types';
 import { cardShares, offersForCollection } from '../lib/offers';
 import { BasisToggle, OfferExplainer, OfferRow, OfferSheet, OffersListSheet, useOfferBasis } from './Offers';
 
 const korttia = (n: number) => (n === 1 ? '1 kortti' : `${n} korttia`);
 
-export function CollectionsView(props: { collections: Collection[]; offers: Offer[]; cardsById: Map<string, Card> }) {
+export function CollectionsView(props: { collections: Collection[]; offers: Offer[]; cards: Card[]; selection: Selection; cardsById: Map<string, Card> }) {
   const [open, setOpen] = useState<Collection | null>(null);
   const [offerId, setOfferId] = useState<string | null>(null);
   const [showOffers, setShowOffers] = useState(false);
@@ -90,6 +92,8 @@ export function CollectionsView(props: { collections: Collection[]; offers: Offe
         <CollectionSheet
           collection={props.collections.find((c) => c.id === open.id) ?? open}
           offers={props.offers}
+          cards={props.cards}
+          selection={props.selection}
           cardsById={props.cardsById}
           onAdd={addToSelection}
           onOpenOffer={(o) => setOfferId(o.id)}
@@ -105,6 +109,8 @@ export function CollectionsView(props: { collections: Collection[]; offers: Offe
 function CollectionSheet(props: {
   collection: Collection;
   offers: Offer[];
+  cards: Card[];
+  selection: Selection;
   cardsById: Map<string, Card>;
   onAdd: (c: Collection) => void;
   onOpenOffer: (o: Offer) => void;
@@ -120,6 +126,21 @@ function CollectionSheet(props: {
   const insideOpen = openEvs.filter((e) => e.relation === 'inside' && e.ratioPercent !== null);
   const bestId = insideOpen.length > 1 ? insideOpen[0].offer.id : null;
   const shares = cardShares(c, props.cardsById, basis);
+  const [editing, setEditing] = useState<Card | null>(null);
+  const colIds = c.items.map((i) => i.cardId);
+  const selectedHere = colIds.filter((id) => props.selection[id] !== undefined).length;
+  const selectableHere = c.items.filter((i) => {
+    const card = props.cardsById.get(i.cardId);
+    return card && card.quantity > 0 && props.selection[i.cardId] === undefined;
+  }).length;
+
+  async function deselectHere() {
+    const prev = props.selection;
+    const next = { ...prev };
+    for (const id of colIds) delete next[id];
+    await setSelection(next);
+    toast(`Kokoelman valinnat poistettu`, { action: { label: 'Kumoa', run: () => setSelection(prev) }, duration: UNDO_MS });
+  }
   const [name, setName] = useState(c.name);
   const [bundle, setBundle] = useState(centsToInput(c.bundlePriceCents));
   const toast = useToast();
@@ -135,16 +156,12 @@ function CollectionSheet(props: {
       tall
       footer={
         <div className="btn-col">
-          <button
-            type="button"
-            className="btn btn-primary btn-block"
-            onClick={() => {
-              props.onAdd(c);
-              props.onClose();
-            }}
-          >
-            Lisää valintaan
-          </button>
+          <div className="btn-row">
+            <button type="button" className="btn btn-primary btn-grow" disabled={selectableHere === 0} onClick={() => props.onAdd(c)}>
+              Valitse kaikki{selectableHere > 0 ? ` (${selectableHere})` : ''}
+            </button>
+            <ConfirmButton className="btn btn-danger-outline btn-grow" label="Poista valinnat" confirmLabel="Vahvista" disabled={selectedHere === 0} onConfirm={deselectHere} />
+          </div>
           {dirty && (
             <button
               type="button"
@@ -168,27 +185,46 @@ function CollectionSheet(props: {
         </div>
         <MoneyInput id="cs-bundle" label="Pakettihinta (valinnainen)" value={bundle} onChange={setBundle} placeholder="–" hint={`Korttien arvo nyt ${formatEuro(collectionValue(c, props.cardsById))}`} />
       </div>
-      <ul className="sel-list">
+      <p className="muted small">
+        Napauta korttia valitaksesi sen, ✎ avaa kortin tiedot. Valittuna {selectedHere}/{c.items.length}.
+      </p>
+      <ul className="card-list in-sheet">
         {c.items.map((it) => {
           const card = props.cardsById.get(it.cardId);
           const s = short.get(it.cardId);
-          return (
-            <li key={it.cardId} className="sel-row">
-              <div className="sel-text">
-                {card ? <CardName card={card} /> : <span className="card-name">(poistettu kortti)</span>}
-                {card && (
-                  <span className="card-sub">
-                    {[card.set, card.number && `#${card.number}`, card.condition].filter(Boolean).join(' · ')} · {formatEuro(card.priceCents)}
-                    {shares.get(it.cardId) != null && ` · ${shares.get(it.cardId)} % kokoelmasta`}
+          if (!card)
+            return (
+              <li key={it.cardId} className="card-row sold-out">
+                <span className="card-main">
+                  <span className="card-text">
+                    <span className="card-name">(poistettu kortti)</span>
                   </span>
-                )}
-                {s && <span className="tag-warn">{s.deleted ? 'Kortti on poistettu' : `Varastossa ${s.have}, kokoelmassa ${s.need}`}</span>}
-              </div>
-              <span className="qty-pill">× {it.quantity}</span>
-            </li>
+                </span>
+              </li>
+            );
+          const share = shares.get(it.cardId);
+          return (
+            <CardRow
+              key={it.cardId}
+              card={card}
+              selected={props.selection[card.id] !== undefined}
+              qty={it.quantity}
+              onToggle={() => {
+                if (card.quantity <= 0 && props.selection[card.id] === undefined) toast('Kortti on loppu varastosta.');
+                else toggleSelected(card.id);
+              }}
+              onEdit={() => setEditing(card)}
+              extra={
+                <>
+                  {share != null && <span className="card-sub">{share} % kokoelman arvosta</span>}
+                  {s && !s.deleted && card.quantity > 0 && <span className="tag-warn">Varastossa {s.have}, kokoelmassa {s.need}</span>}
+                </>
+              }
+            />
           );
         })}
       </ul>
+      {editing && <CardForm key={editing.id} card={editing} allCards={props.cards} onClose={() => setEditing(null)} />}
       <section className="offers-section">
         <h3 className="list-head">Tarjoukset ({evs.length})</h3>
         {evs.length === 0 ? (

@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { CardName, MoneyInput, Sheet, Stepper, useToast } from '../components/ui';
+import { CardName, ConfirmButton, MoneyInput, Sheet, Stepper, UNDO_MS, useToast } from '../components/ui';
 import {
   compareOffer,
   floorSummary,
   formatPercent,
-  selectionMatchesCollection,
   totalEstimate,
   countPieces,
   type SelectionLine,
@@ -59,7 +58,6 @@ export function SelectionSheet(props: {
   const pieces = countPieces(lines);
   const offerCents = parseEuro(props.offer);
   const floors = floorSummary(lines);
-  const match = props.collections.find((c) => selectionMatchesCollection(props.selection, c));
   const overStock = lines.filter((l) => l.quantity > l.card.quantity);
   const sameOffers = props.offers.filter((o) => o.status === 'open' && offerMatchesSelection(o, props.selection));
 
@@ -67,7 +65,7 @@ export function SelectionSheet(props: {
     const prev = await clearSelection();
     props.setOffer('');
     props.onClose();
-    toast('Valinta tyhjennetty', { action: { label: 'Kumoa', run: () => setSelection(prev) } });
+    toast('Valinta tyhjennetty', { action: { label: 'Kumoa', run: () => setSelection(prev) }, duration: UNDO_MS });
   }
 
   async function sell() {
@@ -89,6 +87,11 @@ export function SelectionSheet(props: {
     } catch (e) {
       toast(e instanceof SaleError ? e.message : 'Myynnin kirjaus epäonnistui', { tone: 'error' });
     }
+  }
+
+  async function removeLine(cardId: string, name: string, qty: number) {
+    await setSelectedQuantity(cardId, 0);
+    toast(`Poistettu valinnasta: ${name}`, { action: { label: 'Kumoa', run: () => setSelectedQuantity(cardId, qty) }, duration: UNDO_MS });
   }
 
   async function saveCol() {
@@ -242,9 +245,7 @@ export function SelectionSheet(props: {
             <button type="button" className="btn btn-secondary btn-grow" disabled={lines.length === 0} onClick={() => setMode('save')}>
               Tallenna kokoelmaksi
             </button>
-            <button type="button" className="btn btn-danger-outline btn-grow" disabled={lines.length === 0} onClick={clear}>
-              Tyhjennä valinta
-            </button>
+            <ConfirmButton className="btn btn-danger-outline btn-grow" label="Tyhjennä valinta" confirmLabel="Vahvista tyhjennys" disabled={lines.length === 0} onConfirm={clear} />
           </div>
         </div>
       }
@@ -274,20 +275,6 @@ export function SelectionSheet(props: {
             <p className="muted small">
               Samoille korteille tallennettu: {sameOffers.map((o) => `${[o.label, o.buyer].filter(Boolean).join(' ') || 'tarjous'} ${formatEuro(o.amountCents)}`).join(', ')}
             </p>
-          )}
-
-          {match && (
-            <div className="match-box">
-              <div>
-                Vastaa kokoelmaa <strong>{match.name}</strong>
-              </div>
-              {match.bundlePriceCents !== null && (
-                <>
-                  <div className="match-bundle">Pakettihinta {formatEuro(match.bundlePriceCents)}</div>
-                  {offerCents !== null && <Diff label="Pakettihinta" reference={match.bundlePriceCents} offer={offerCents} />}
-                </>
-              )}
-            </div>
           )}
 
           <div className="floor-box">
@@ -339,12 +326,21 @@ export function SelectionSheet(props: {
                   {l.quantity > l.card.quantity && <span className="field-error">Varastossa vain {l.card.quantity}</span>}
                 </div>
                 {l.card.quantity > 1 || l.quantity > 1 ? (
-                  <Stepper label={`Määrä: ${l.card.name}`} value={l.quantity} min={0} max={l.card.quantity} onChange={(v) => setSelectedQuantity(l.card.id, v)} />
-                ) : (
-                  <button type="button" className="btn-icon" aria-label={`Poista valinnasta: ${l.card.name}`} onClick={() => setSelectedQuantity(l.card.id, 0)}>
-                    ✕
-                  </button>
-                )}
+                  <Stepper
+                    label={`Määrä: ${l.card.name}`}
+                    value={l.quantity}
+                    min={1}
+                    max={l.card.quantity}
+                    onChange={(v) => setSelectedQuantity(l.card.id, v)}
+                  />
+                ) : null}
+                <ConfirmButton
+                  className="btn-icon btn-remove"
+                  label="✕"
+                  ariaLabel={`Poista valinnasta: ${displayName(l.card)}`}
+                  confirmLabel="Poista"
+                  onConfirm={() => removeLine(l.card.id, displayName(l.card), l.quantity)}
+                />
               </li>
             ))}
           </ul>

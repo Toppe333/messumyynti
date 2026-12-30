@@ -45,7 +45,7 @@ function Shell() {
           ) : tab === 'cards' ? (
             <CardsView cards={cards} collections={collections} selection={selection} onImport={() => setTab('settings')} />
           ) : tab === 'collections' ? (
-            <CollectionsView collections={collections} offers={offers} cardsById={cardsById} />
+            <CollectionsView collections={collections} offers={offers} cards={cards} selection={selection} cardsById={cardsById} />
           ) : tab === 'sales' ? (
             <SalesView sales={sales} />
           ) : (

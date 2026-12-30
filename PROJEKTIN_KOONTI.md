@@ -22,6 +22,7 @@ Versio 0.1.0 on julkaistu osoitteessa https://toppe333.github.io/messumyynti/ (r
 | Markkinahinta (haarukka, ka, mediaani, otos, kunto, pvm) ja linkit Cardmarketiin ja PriceChartingiin | ✅ |
 | Kortin pysyvä id näkyy pienenä muokkauslomakkeen alalaidassa | ✅ |
 | Tarjoukset: tallennus valinnasta, vertailu kokoelmassa, hyväksy ja myy, hylkää | ✅ |
+| Käytettävyyskierros 30.12.: tunniste tekstinä nimen perässä, poistoissa vahvistus ja 1,5 s Kumoa, kokoelman kortit valittavissa ja muokattavissa, suodattimet napeilla | ✅ |
 | Korttilistan leveyskorjaus (pitkät nimet) | ✅ |
 | Hintojen massapäivitys: muutos €/% suurin ensin, Valitse kaikki / Ei mitään | ✅ |
 
@@ -74,6 +75,10 @@ src/components/ yhteiset osat: paneeli, rahakenttä, määräsäädin, ilmoituks
 - **Tarjousten vertailuluku** = tarjous ÷ tarjottujen korttien arvo (esim. 80 € / 90 € = 89 %). Suurempi on parempi. Pohjana on oma hinta-arvio tai markkinamediaani (valinta muistetaan; mediaanin puuttuessa käytetään hinta-arviota). Arvot lasketaan korttien nykyisistä hinnoista.
 - **Kokoelman tarjoukset**: näkyvät kaikki tarjoukset, joissa on ainakin yksi kokoelman kortti. Kokonaan kokoelman sisällä oleville näytetään lisäksi korttien osuus kokoelman arvosta ja "yhteensä" = tarjous + kokoelmaan jäävien korttien arvo. Osittaiset ("sisältää muita kortteja") ovat listan lopussa, eikä niitä merkitä parhaaksi. Kokoelman korttilistassa näkyy jokaisen kortin osuus kokoelman arvosta.
 - **Hyväksy ja myy** kirjaa myynnin tarjouksen summalla. Muut tarjoukset, joiden kortteja ei enää ole varastossa, merkitään eikä niitä voi hyväksyä. Myynnin peruminen palauttaa tarjouksen avoimeksi. Tarjoukset ovat JSON-varmuuskopiossa (vanhat varmuuskopiot ilman tarjouksia kelpaavat).
+- **Yksi rivi = yksi fyysinen kortti.** Siksi muokkauslomakkeessa ei ole kappalemäärää eikä kieltä (aina EN), ja setti näkyy muokatessa pelkkänä tekstinä. Uuden kortin lisäyksessä setti syötetään, kieleksi tulee EN ja määräksi 1. Korttilistassa ei näytetä kieltä eikä kappalemääriä, vain "Loppu".
+- **Poistot valinnasta** (✕, Tyhjennä, kokoelman Poista valinnat) vaativat toisen napautuksen, ja niiden jälkeen näkyy Kumoa 1,5 sekunnin ajan.
+- **Suodattimet** ovat nappeja eivätkä alasvetovalikoita: iPhonen kotinäyttösovelluksessa valikko aukesi vasta toisella napautuksella. Loppuneet kortit piilotetaan oletuksena (vanhat tallennetut suodattimet päivitetään kerran).
+- Valinnan kokoelmaosuma ("Vastaa kokoelmaa") poistettiin käyttäjän pyynnöstä; pakettihintavertailu ei siksi enää näy valinnassa.
 - **Pakettihinta** on vertailukohtana vain, kun valinta vastaa kokoelmaa täsmälleen (samat kortit, samat määrät).
 - **Myynti** kopioi nimen, määrän ja hinta-arvion myyntihetkeltä. Lisäksi tallennetaan `cardId`, jotta peruminen palauttaa oikean kortin. Loppunut kortti jää listaan "Loppu"-merkinnällä.
 - **Myynnin peruminen** koskee viimeisintä myyntiä. Jos kortti on poistettu välissä, sitä ei voi palauttaa, ja käyttäjälle kerrotaan siitä.

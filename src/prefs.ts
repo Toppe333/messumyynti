@@ -21,7 +21,7 @@ export interface Filters {
   showSoldOut: boolean;
 }
 
-export const DEFAULT_FILTERS: Filters = { sort: 'name', collection: '', set: '', language: '', conditions: [], showSoldOut: true };
+export const DEFAULT_FILTERS: Filters = { sort: 'name', collection: '', set: '', language: '', conditions: [], showSoldOut: false };
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -33,16 +33,19 @@ function read<T>(key: string, fallback: T): T {
 }
 
 export function loadFilters(): Filters {
-  const f = read<Filters>('mm.filters', DEFAULT_FILTERS);
-  return { ...f, conditions: f.conditions.filter((c) => (CONDITIONS as readonly string[]).includes(c)) };
+  const f = read<Filters & { v?: number }>('mm.filters', DEFAULT_FILTERS);
+  // Versio 2: kielisuodatin poistui ja loppuneet piilotetaan oletuksena.
+  const migrated = f.v === 2 ? f : { ...f, language: '', showSoldOut: false };
+  const { v: _v, ...rest } = migrated;
+  return { ...rest, language: '', conditions: rest.conditions.filter((c) => (CONDITIONS as readonly string[]).includes(c)) };
 }
 
 export function saveFilters(f: Filters): void {
-  localStorage.setItem('mm.filters', JSON.stringify(f));
+  localStorage.setItem('mm.filters', JSON.stringify({ ...f, v: 2 }));
 }
 
 export function activeFilterCount(f: Filters): number {
-  return (f.collection ? 1 : 0) + (f.set ? 1 : 0) + (f.language ? 1 : 0) + (f.conditions.length ? 1 : 0) + (f.showSoldOut ? 0 : 1);
+  return (f.collection ? 1 : 0) + (f.set ? 1 : 0) + (f.conditions.length ? 1 : 0) + (f.showSoldOut ? 1 : 0);
 }
 
 /** Tarjousvertailun pohja: oma hinta-arvio tai markkinahinnan mediaani. */
