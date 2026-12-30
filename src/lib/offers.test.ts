@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { card } from '../test/fixtures';
 import { db, useFreshDb } from './db';
-import { cardShares, evaluateOffer, offerMatchesSelection, offersForCollection, sameCardGroups } from './offers';
+import { cardShares, evaluateOffer, offerMatchesSelection, offersForCollection, relatedOffers, sameCardGroups } from './offers';
 import { acceptOffer, addCard, getSelection, loadOfferToSelection, rejectOffer, reopenOffer, saveOffer, setSelection, undoLastSale } from './ops';
 import type { Card, Collection, Offer } from './types';
 
@@ -78,6 +78,23 @@ describe('samat kortit', () => {
     expect(g.get('o4')).toBe(g.get('o5'));
     expect(g.get('o1')).not.toBe(g.get('o4'));
     expect(g.has('o3')).toBe(false);
+  });
+});
+
+describe('muut tarjoukset', () => {
+  it('ottaa samat kortit ja saman kokoelman avoimet tarjoukset, ei itseä eikä suljettuja', () => {
+    const me = offer('me', ['A', 'B'], 1);
+    const all = [
+      me,
+      offer('same', ['B', 'A'], 2),
+      offer('colPart', ['D', 'X'], 3),
+      offer('outside', ['X'], 4),
+      offer('closed', ['C'], 5, { status: 'rejected' }),
+    ];
+    expect(relatedOffers(me, all, [col]).map((o) => o.id)).toEqual(['same', 'colPart']);
+    // Ilman kokoelmaa vain täsmälleen samat kortit.
+    const x1 = offer('x1', ['X'], 1);
+    expect(relatedOffers(x1, [x1, offer('x2', ['X'], 2), offer('x3', ['X', 'A'], 3)], [col]).map((o) => o.id)).toEqual(['x2']);
   });
 });
 

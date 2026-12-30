@@ -38,7 +38,17 @@ export function CollectionsView(props: { collections: Collection[]; offers: Offe
   );
 
   // Avoin tarjous näytetään kokoelman tai tarjouslistan päällä; sulkeminen palaa edelliseen.
-  const offerSheet = openOffer && <OfferSheet key={openOffer.id} offer={openOffer} cardsById={props.cardsById} onClose={() => setOfferId(null)} />;
+  const offerSheet = openOffer && (
+    <OfferSheet
+      key={openOffer.id}
+      offer={openOffer}
+      offers={props.offers}
+      collections={props.collections}
+      cardsById={props.cardsById}
+      onOpenOffer={(x) => setOfferId(x.id)}
+      onClose={() => setOfferId(null)}
+    />
+  );
   const listSheet = showOffers && !openOffer && (
     <OffersListSheet offers={props.offers} cardsById={props.cardsById} onOpen={(o) => setOfferId(o.id)} onClose={() => setShowOffers(false)} />
   );

@@ -1732,10 +1732,25 @@ body:has(.sheet-backdrop) .toast-region {
   color: var(--warn);
 }
 
+.offer-related-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.same-dot {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--same);
+  background: var(--same-soft);
+}
+
 /* Täsmälleen samat kortit: sama väri reunassa ja taustassa. */
 .offer-row.same {
   border-color: var(--same);
-  box-shadow: inset 5px 0 0 var(--same);
   background: var(--same-soft);
 }
 

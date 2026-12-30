@@ -148,10 +148,7 @@ export function offerMatchesSelection(offer: Offer, selection: Record<string, nu
 export function sameCardGroups(offers: Offer[]): Map<string, number> {
   const byKey = new Map<string, string[]>();
   for (const o of offers) {
-    const key = o.items
-      .map((i) => `${i.cardId}:${i.quantity}`)
-      .sort()
-      .join('|');
+    const key = cardSetKey(o);
     byKey.set(key, [...(byKey.get(key) ?? []), o.id]);
   }
   const out = new Map<string, number>();
@@ -162,4 +159,28 @@ export function sameCardGroups(offers: Offer[]): Map<string, number> {
     n++;
   }
   return out;
+}
+
+/** Tarjouksen korttien tunniste vertailuun: samat kortit samoin määrin = sama avain. */
+function cardSetKey(o: Offer): string {
+  return o.items
+    .map((i) => `${i.cardId}:${i.quantity}`)
+    .sort()
+    .join('|');
+}
+
+/**
+ * Tarjouksen "muut tarjoukset": avoimet tarjoukset, joissa on täsmälleen samat kortit
+ * tai jotka koskevat samaa kokoelmaa (vähintään yksi kortti samasta kokoelmasta kuin tässä).
+ */
+export function relatedOffers(offer: Offer, offers: Offer[], collections: Collection[]): Offer[] {
+  const key = cardSetKey(offer);
+  const mine = new Set(offer.items.map((i) => i.cardId));
+  const cols = collections.filter((c) => c.items.some((i) => mine.has(i.cardId))).map((c) => new Set(c.items.map((i) => i.cardId)));
+  return offers.filter(
+    (o) =>
+      o.id !== offer.id &&
+      o.status === 'open' &&
+      (cardSetKey(o) === key || cols.some((col) => o.items.some((i) => col.has(i.cardId)))),
+  );
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ConfirmButton, MoneyInput, Sheet, TagText, useToast } from '../components/ui';
 import { centsToInput, formatEuro, parseEuro } from '../lib/money';
-import { cardShares, cardValue, evaluateOffer, offersForCollection, sameCardGroups, sortOffers, type CollectionOfferEval, type OfferEval, type ValueBasis } from '../lib/offers';
+import { cardShares, cardValue, evaluateOffer, offersForCollection, relatedOffers, sameCardGroups, sortOffers, type CollectionOfferEval, type OfferEval, type ValueBasis } from '../lib/offers';
 import { acceptOffer, deleteOffer, loadOfferToSelection, rejectOffer, reopenOffer, SaleError, undoLastSale, updateOffer } from '../lib/ops';
 import type { Card, Collection, Offer } from '../lib/types';
 import { loadOfferBasis, saveOfferBasis } from '../prefs';
@@ -56,7 +56,6 @@ const SAME_COLORS = 4;
 export function OfferRow(props: {
   ev: OfferEval & { offer: Offer };
   col?: CollectionOfferEval;
-  best?: boolean;
   same?: number;
   basis: ValueBasis;
   cardsById: Map<string, Card>;
@@ -75,11 +74,8 @@ export function OfferRow(props: {
             {o.label && <span className="offer-label">{o.label}</span>}
             <span className="card-name">{o.buyer || 'Ostaja ei tiedossa'}</span>
           </span>
-          <span className="card-sub">{dateText(o.createdAt)}</span>
           <span className="offer-chips">
-            {props.best && <span className="chip chip-best">Paras suhde</span>}
             {o.status !== 'open' && <span className={`chip chip-status-${o.status}`}>{STATUS_LABEL[o.status]}</span>}
-            {props.same !== undefined && <span className="chip chip-same">Samat kortit</span>}
             {col?.relation === 'partial' && <span className="chip chip-partial">Myös muita kortteja</span>}
           </span>
         </span>
@@ -203,7 +199,14 @@ export function OffersListSheet(props: { offers: Offer[]; cardsById: Map<string,
 }
 
 /** Yksittäinen tarjous: tiedot, muokkaus ja päätös. */
-export function OfferSheet(props: { offer: Offer; cardsById: Map<string, Card>; onClose: () => void }) {
+export function OfferSheet(props: {
+  offer: Offer;
+  offers: Offer[];
+  collections: Collection[];
+  cardsById: Map<string, Card>;
+  onOpenOffer: (o: Offer) => void;
+  onClose: () => void;
+}) {
   const o = props.offer;
   const [basis] = useOfferBasis();
   const [buyer, setBuyer] = useState(o.buyer);
@@ -236,7 +239,7 @@ export function OfferSheet(props: { offer: Offer; cardsById: Map<string, Card>; 
 
   return (
     <Sheet
-      title={[o.label, o.buyer].filter(Boolean).length ? `Tarjous: ${[o.label, o.buyer].filter(Boolean).join(' · ')}` : 'Tarjous'}
+      title="Tarjous"
       onClose={props.onClose}
       tall
       footer={
@@ -295,6 +298,18 @@ export function OfferSheet(props: { offer: Offer; cardsById: Map<string, Card>; 
         </div>
       }
     >
+      <div className="form">
+        <div className="field-row">
+          <div className="field w-label">
+            <label htmlFor="of-label">Nimi</label>
+            <input id="of-label" value={labelText} onChange={(e) => setLabelText(e.target.value)} autoComplete="off" placeholder="esim. T1" maxLength={20} />
+          </div>
+          <div className="field grow">
+            <label htmlFor="of-buyer">Ostaja</label>
+            <input id="of-buyer" value={buyer} onChange={(e) => setBuyer(e.target.value)} autoComplete="off" placeholder="esim. Pekka, pöytä 12" />
+          </div>
+        </div>
+      </div>
       <div className="summary">
         <span className="summary-label">{STATUS_LABEL[o.status]} tarjous</span>
         <span className="summary-value">{formatEuro(o.amountCents)}</span>
@@ -331,22 +346,13 @@ export function OfferSheet(props: { offer: Offer; cardsById: Map<string, Card>; 
       </ul>
 
       <div className="form">
-        <div className="field-row">
-          <div className="field w-label">
-            <label htmlFor="of-label">Nimi</label>
-            <input id="of-label" value={labelText} onChange={(e) => setLabelText(e.target.value)} autoComplete="off" placeholder="esim. T1" maxLength={20} />
-          </div>
-          <div className="field grow">
-            <label htmlFor="of-buyer">Ostaja</label>
-            <input id="of-buyer" value={buyer} onChange={(e) => setBuyer(e.target.value)} autoComplete="off" placeholder="esim. Pekka, pöytä 12" />
-          </div>
-        </div>
         {o.status !== 'accepted' && <MoneyInput id="of-amount" label="Tarjottu summa" value={amount} onChange={setAmount} />}
         <div className="field">
           <label htmlFor="of-note">Muistiinpano</label>
           <textarea id="of-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
         </div>
       </div>
+      <RelatedOffers offer={o} offers={props.offers} collections={props.collections} cardsById={props.cardsById} basis={basis} onOpen={props.onOpenOffer} />
       <div className="danger-zone">
         <ConfirmButton
           label="Poista tarjous"
@@ -360,6 +366,43 @@ export function OfferSheet(props: { offer: Offer; cardsById: Map<string, Card>; 
         {o.status === 'accepted' && <p className="muted small">Tarjouksen poisto ei poista myyntiä.</p>}
       </div>
     </Sheet>
+  );
+}
+
+/** Tarjousikkunan vertailulista: samat kortit ja saman kokoelman muut avoimet tarjoukset. */
+function RelatedOffers(props: { offer: Offer; offers: Offer[]; collections: Collection[]; cardsById: Map<string, Card>; basis: ValueBasis; onOpen: (o: Offer) => void }) {
+  const related = relatedOffers(props.offer, props.offers, props.collections);
+  const evs = sortOffers(related.map((offer) => ({ ...evaluateOffer(offer, props.cardsById, props.basis), offer })));
+  const same = sameCardGroups([props.offer, ...related]);
+  const mine = same.get(props.offer.id);
+  return (
+    <section>
+      <h3 className="list-head">Muut tarjoukset ({evs.length})</h3>
+      {evs.length === 0 ? (
+        <p className="muted small">Ei muita avoimia tarjouksia samoista korteista tai samasta kokoelmasta.</p>
+      ) : (
+        <>
+          <p className="muted small offer-related-hint">
+            {mine !== undefined && <span className={`same-dot same-${mine % SAME_COLORS}`} aria-hidden />}
+            {mine !== undefined
+              ? 'Tällä värillä: täsmälleen samat kortit kuin tässä tarjouksessa. Muut koskevat samaa kokoelmaa.'
+              : 'Ei tarjouksia täsmälleen samoista korteista; nämä koskevat samaa kokoelmaa.'}
+          </p>
+          <ul className="offer-list">
+            {evs.map((e) => (
+              <OfferRow
+                key={e.offer.id}
+                ev={e}
+                same={mine !== undefined && same.get(e.offer.id) === mine ? mine : undefined}
+                basis={props.basis}
+                cardsById={props.cardsById}
+                onOpen={() => props.onOpen(e.offer)}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -377,9 +420,6 @@ export function CollectionOffers(props: {
   const evs = offersForCollection(props.collection, props.offers, props.cardsById, basis);
   const openEvs = evs.filter((e) => e.offer.status === 'open');
   const closedEvs = evs.filter((e) => e.offer.status !== 'open');
-  // "Paras suhde" vain tarjouksille, jotka ovat kokonaan kokoelman sisällä.
-  const insideOpen = openEvs.filter((e) => e.relation === 'inside' && e.ratioPercent !== null);
-  const bestId = insideOpen.length > 1 ? insideOpen[0].offer.id : null;
   const same = sameCardGroups(openEvs.map((e) => e.offer));
   return (
     <>
@@ -392,7 +432,7 @@ export function CollectionOffers(props: {
           <OfferListHead basis={basis} inCollection hasSame={same.size > 0} />
           <ul className="offer-list">
             {openEvs.map((e) => (
-              <OfferRow key={e.offer.id} ev={e} col={e} best={e.offer.id === bestId} same={same.get(e.offer.id)} basis={basis} cardsById={props.cardsById} onOpen={() => props.onOpenOffer(e.offer)} />
+              <OfferRow key={e.offer.id} ev={e} col={e} same={same.get(e.offer.id)} basis={basis} cardsById={props.cardsById} onOpen={() => props.onOpenOffer(e.offer)} />
             ))}
           </ul>
           {closedEvs.length > 0 && (
@@ -493,7 +533,15 @@ export function OffersView(props: { collections: Collection[]; offers: Offer[]; 
       )}
 
       {offer ? (
-        <OfferSheet key={offer.id} offer={offer} cardsById={props.cardsById} onClose={() => setOfferId(null)} />
+        <OfferSheet
+          key={offer.id}
+          offer={offer}
+          offers={props.offers}
+          collections={props.collections}
+          cardsById={props.cardsById}
+          onOpenOffer={(x) => setOfferId(x.id)}
+          onClose={() => setOfferId(null)}
+        />
       ) : group ? (
         <Sheet title={`${group.collection.name}: tarjoukset`} onClose={() => setGroupId(null)} tall>
           <CollectionOffers collection={group.collection} offers={props.offers} cardsById={props.cardsById} basis={basis} setBasis={setBasis} onOpenOffer={(o) => setOfferId(o.id)} />
