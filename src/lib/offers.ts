@@ -140,3 +140,26 @@ export function offerMatchesSelection(offer: Offer, selection: Record<string, nu
   if (sel.length !== offer.items.length) return false;
   return offer.items.every((i) => selection[i.cardId] === i.quantity);
 }
+
+/**
+ * Tarjoukset, jotka koskevat täsmälleen samoja kortteja (samat kortit, samat määrät).
+ * Palauttaa ryhmän järjestysnumeron niille tarjouksille, joilla on vähintään yksi pari.
+ */
+export function sameCardGroups(offers: Offer[]): Map<string, number> {
+  const byKey = new Map<string, string[]>();
+  for (const o of offers) {
+    const key = o.items
+      .map((i) => `${i.cardId}:${i.quantity}`)
+      .sort()
+      .join('|');
+    byKey.set(key, [...(byKey.get(key) ?? []), o.id]);
+  }
+  const out = new Map<string, number>();
+  let n = 0;
+  for (const ids of byKey.values()) {
+    if (ids.length < 2) continue;
+    for (const id of ids) out.set(id, n);
+    n++;
+  }
+  return out;
+}

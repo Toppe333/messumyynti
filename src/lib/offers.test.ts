@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { card } from '../test/fixtures';
 import { db, useFreshDb } from './db';
-import { cardShares, evaluateOffer, offerMatchesSelection, offersForCollection } from './offers';
+import { cardShares, evaluateOffer, offerMatchesSelection, offersForCollection, sameCardGroups } from './offers';
 import { acceptOffer, addCard, getSelection, loadOfferToSelection, rejectOffer, reopenOffer, saveOffer, setSelection, undoLastSale } from './ops';
 import type { Card, Collection, Offer } from './types';
 
@@ -70,6 +70,16 @@ describe('tarjousvertailu', () => {
 });
 
 const input = (name: string, priceCents: number, tag = '') => ({ name, tag, set: 'Delta', number: '1', language: 'EN', condition: 'EX' as const, priceCents, floorCents: null, quantity: 1, note: '' });
+
+describe('samat kortit', () => {
+  it('ryhmittelee tarjoukset, joissa on täsmälleen samat kortit järjestyksestä riippumatta', () => {
+    const g = sameCardGroups([offer('o1', ['A', 'B'], 1), offer('o2', ['B', 'A'], 2), offer('o3', ['A', 'B', 'C'], 3), offer('o4', ['C'], 4), offer('o5', ['C'], 5)]);
+    expect(g.get('o1')).toBe(g.get('o2'));
+    expect(g.get('o4')).toBe(g.get('o5'));
+    expect(g.get('o1')).not.toBe(g.get('o4'));
+    expect(g.has('o3')).toBe(false);
+  });
+});
 
 describe('tarjoukset tietokannassa', () => {
   it('tallennus valinnasta, hyväksyntä myy ja peru palauttaa tarjouksen avoimeksi', async () => {

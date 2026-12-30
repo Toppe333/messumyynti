@@ -83,6 +83,7 @@ src/components/ yhteiset osat: paneeli, rahakenttä, määräsäädin, ilmoituks
 - **Paneelit** sulkeutuvat pyyhkäisemällä alas otsikosta, tai sisällöstä kun se on vieritetty ylös asti. Alla oleva sivu ei vierity paneelin ollessa auki.
 - **Kuntoluokat** näytetään huonoimmasta parhaaseen: PO, PL, LP, GD, EX, NM.
 - **Tarjoukset-välilehti** näkyy alapalkissa, kun avoimia tarjouksia on vähintään yksi (merkissä avointen määrä). Välilehti kokoaa tarjoukset kokoelmittain (avointen määrä, paras suhde, kokoelman arvo); kokoelmaa napauttamalla avautuu sen tarjousten vertailu ja korttien arvot ja osuudet. Kokoelmattomat tarjoukset ovat ryhmässä "Muut tarjoukset".
+- **Tarjousrivi**: tiedot (nimi, ostaja, päivä, merkit) vasemmalla, luvut oikealla: vertailuprosentti isona, alla tarjous ja suluissa korttien arvo. Kortit ja kokoelmaosuus avautuvat "N korttia ▾" -napista. Täsmälleen samoja kortteja koskevat avoimet tarjoukset saavat saman värin ja merkin "Samat kortit". Laskentaselitys on taitettu "Miten lasketaan?" -linkin taakse.
 - **Muistiinpanot CSV:ssä**: rivinvaihdot säilyvät, kun kenttä on lainausmerkeissä. Claude kirjoittaa hintamuistiinpanot monirivisinä eikä merkitse dollarihintoja.
 - **Pakettihinta** on vertailukohtana vain, kun valinta vastaa kokoelmaa täsmälleen (samat kortit, samat määrät).
 - **Myynti** kopioi nimen, määrän ja hinta-arvion myyntihetkeltä. Lisäksi tallennetaan `cardId`, jotta peruminen palauttaa oikean kortin. Loppunut kortti jää listaan "Loppu"-merkinnällä.
