@@ -151,6 +151,7 @@ export function SettingsView(props: { cards: Card[]; collections: Collection[] }
         )}
         <p className="muted small">iPhonessa kotinäytöltä avattu sovellus ja Safari ovat eri tallennustiloja. Käytä aina kotinäytön sovellusta.</p>
         <p className="muted small">Messumyynti {__APP_VERSION__}</p>
+        <p className="muted small">Päivitetty {buildTimeText()}</p>
       </section>
 
       {(csvText !== null || paste) && (
@@ -167,4 +168,13 @@ export function SettingsView(props: { cards: Card[]; collections: Collection[] }
       {backup && <BackupImportSheet backup={backup} onClose={() => setBackup(null)} />}
     </>
   );
+}
+
+/** Koontihetki paikallisessa ajassa, esim. "30.12.2026 klo 14.32". */
+function buildTimeText(): string {
+  const d = new Date(__BUILD_TIME__);
+  if (Number.isNaN(d.getTime())) return '–';
+  const date = d.toLocaleDateString('fi-FI', { day: 'numeric', month: 'numeric', year: 'numeric' });
+  const time = d.toLocaleTimeString('fi-FI', { hour: '2-digit', minute: '2-digit' });
+  return `${date} klo ${time}`;
 }
