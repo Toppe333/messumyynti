@@ -31,6 +31,10 @@ export const CSV_COLUMNS = [
   'markkina_pvm',
   'cardmarket',
   'pricecharting',
+  'pricecharting_raw',
+  'pricecharting_psa5',
+  'pricecharting_psa9',
+  'pricecharting_psa10',
 ] as const;
 /** Vain tuonnissa: rivit, joilla on sama kokoelman nimi, kootaan nimetyksi kokoelmaksi. */
 type Column = (typeof CSV_COLUMNS)[number] | 'kokoelma';
@@ -85,6 +89,15 @@ const ALIASES: Record<string, Column> = {
   cardmarket_url: 'cardmarket',
   pricecharting: 'pricecharting',
   pricecharting_url: 'pricecharting',
+  pricecharting_raw: 'pricecharting_raw',
+  pc_raw: 'pricecharting_raw',
+  pricecharting_ungraded: 'pricecharting_raw',
+  pricecharting_psa5: 'pricecharting_psa5',
+  pc_psa5: 'pricecharting_psa5',
+  pricecharting_psa9: 'pricecharting_psa9',
+  pc_psa9: 'pricecharting_psa9',
+  pricecharting_psa10: 'pricecharting_psa10',
+  pc_psa10: 'pricecharting_psa10',
 };
 
 // ---------- Vienti ----------
@@ -118,6 +131,10 @@ export function cardsToCsv(cards: Card[]): string {
         c.marketDate ?? '',
         c.cardmarketUrl ?? '',
         c.pricechartingUrl ?? '',
+        centsToCsv(c.pcRawCents ?? null),
+        centsToCsv(c.pcPsa5Cents ?? null),
+        centsToCsv(c.pcPsa9Cents ?? null),
+        centsToCsv(c.pcPsa10Cents ?? null),
       ]
         .map(csvField)
         .join(';'),
@@ -177,14 +194,15 @@ export const MARKET_FIELDS = [
   'marketDate',
 ] as const;
 export const LINK_FIELDS = ['cardmarketUrl', 'pricechartingUrl'] as const;
-type MarketField = (typeof MARKET_FIELDS)[number] | (typeof LINK_FIELDS)[number];
+export const PC_FIELDS = ['pcRawCents', 'pcPsa5Cents', 'pcPsa9Cents', 'pcPsa10Cents'] as const;
+type MarketField = (typeof MARKET_FIELDS)[number] | (typeof LINK_FIELDS)[number] | (typeof PC_FIELDS)[number];
 
 export type CardFields = Pick<Card, 'tag' | 'name' | 'set' | 'number' | 'language' | 'condition' | 'priceCents' | 'floorCents' | 'quantity' | 'note'> &
   Required<Pick<Card, MarketField>>;
 type FieldName = keyof CardFields;
 
 const TEXT_DEFAULT = new Set<FieldName>(['tag', 'marketCondition', 'marketDate', 'cardmarketUrl', 'pricechartingUrl']);
-const NULL_DEFAULT = new Set<FieldName>(['marketLowCents', 'marketHighCents', 'marketMeanCents', 'marketMedianCents', 'marketCount']);
+const NULL_DEFAULT = new Set<FieldName>(['marketLowCents', 'marketHighCents', 'marketMeanCents', 'marketMedianCents', 'marketCount', ...PC_FIELDS]);
 
 /** Kortin kentän arvo; vanhoilta korteilta puuttuvat kentät tulkitaan tyhjiksi. */
 function currentValue(c: Card, key: FieldName): CardFields[FieldName] {
@@ -214,6 +232,10 @@ export const FIELD_LABELS: Record<FieldName, string> = {
   marketDate: 'markkina pvm',
   cardmarketUrl: 'Cardmarket-linkki',
   pricechartingUrl: 'PriceCharting-linkki',
+  pcRawCents: 'PriceCharting raw',
+  pcPsa5Cents: 'PriceCharting PSA 5',
+  pcPsa9Cents: 'PriceCharting PSA 9',
+  pcPsa10Cents: 'PriceCharting PSA 10',
 };
 
 const COLUMN_TO_FIELD: Record<Exclude<Column, 'id' | 'kokoelma'>, FieldName> = {
@@ -236,6 +258,10 @@ const COLUMN_TO_FIELD: Record<Exclude<Column, 'id' | 'kokoelma'>, FieldName> = {
   markkina_pvm: 'marketDate',
   cardmarket: 'cardmarketUrl',
   pricecharting: 'pricechartingUrl',
+  pricecharting_raw: 'pcRawCents',
+  pricecharting_psa5: 'pcPsa5Cents',
+  pricecharting_psa9: 'pcPsa9Cents',
+  pricecharting_psa10: 'pcPsa10Cents',
 };
 
 export interface FieldChange {
@@ -332,7 +358,11 @@ function parseRowFields(cols: (Column | null)[], cells: string[]): { id: string;
       case 'markkina_min':
       case 'markkina_max':
       case 'markkina_ka':
-      case 'markkina_mediaani': {
+      case 'markkina_mediaani':
+      case 'pricecharting_raw':
+      case 'pricecharting_psa5':
+      case 'pricecharting_psa9':
+      case 'pricecharting_psa10': {
         const key = COLUMN_TO_FIELD[col] as 'marketLowCents';
         if (raw === '') {
           fields[key] = null;
@@ -448,6 +478,10 @@ export function planCsvImport(text: string, existingCards: Card[]): ImportPlan {
       marketHighCents: fields.marketHighCents ?? null,
       marketMeanCents: fields.marketMeanCents ?? null,
       marketMedianCents: fields.marketMedianCents ?? null,
+      pcRawCents: fields.pcRawCents ?? null,
+      pcPsa5Cents: fields.pcPsa5Cents ?? null,
+      pcPsa9Cents: fields.pcPsa9Cents ?? null,
+      pcPsa10Cents: fields.pcPsa10Cents ?? null,
       marketCount: fields.marketCount ?? null,
       marketDate: fields.marketDate ?? '',
       cardmarketUrl: fields.cardmarketUrl ?? '',

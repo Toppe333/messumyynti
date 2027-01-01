@@ -29,17 +29,18 @@ describe('CSV-jäsennys', () => {
 describe('CSV-vienti', () => {
   it('BOM, puolipisteet, CRLF ja pilkkudesimaalit', () => {
     const csv = cardsToCsv([card({ id: 'x1', tag: 'a', name: 'Ditto; holo', priceCents: 1250, floorCents: 1000, quantity: 2, note: 'Sanoi "moi"' })]);
-    expect(csv.startsWith('﻿id;tunniste;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano;markkina_kunto;markkina_min;markkina_max;markkina_ka;markkina_mediaani;markkina_otos;markkina_pvm;cardmarket;pricecharting\r\n')).toBe(true);
+    expect(csv.startsWith('﻿id;tunniste;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano;markkina_kunto;markkina_min;markkina_max;markkina_ka;markkina_mediaani;markkina_otos;markkina_pvm;cardmarket;pricecharting;pricecharting_raw;pricecharting_psa5;pricecharting_psa9;pricecharting_psa10\r\n')).toBe(true);
     expect(csv).toContain('x1;a;"Ditto; holo";Base Set;');
-    expect(csv).toContain(';NM;12,50;10,00;2;"Sanoi ""moi""";;;;;;;;;\r\n');
+    expect(csv).toContain(';NM;12,50;10,00;2;"Sanoi ""moi""";;;;;;;;;;;;;\r\n');
   });
   it('vienti → tuonti on häviötön', async () => {
     const orig = [
       card({ id: 'r1', name: 'Mewtwo "GX"', note: 'rivi1\nrivi2', floorCents: null, priceCents: 5 }),
       card({ id: 'r2', tag: 'b2', name: 'Ääkkönen', language: 'JP', condition: 'PO', quantity: 0 }),
+      card({ id: 'r3', name: 'Ditto', pcRawCents: 4378, pcPsa5Cents: null, pcPsa9Cents: 12000, pcPsa10Cents: 45050 }),
     ];
     const plan = planCsvImport(cardsToCsv(orig), []);
-    expect(plan.counts.new).toBe(2);
+    expect(plan.counts.new).toBe(3);
     await applyCsvImport(plan);
     const back = await db.cards.orderBy('name').toArray();
     for (const o of orig) {

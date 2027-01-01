@@ -31,6 +31,12 @@ export interface Card {
   marketDate?: string;
   cardmarketUrl?: string;
   pricechartingUrl?: string;
+  // PriceChartingin hinnat euroina (muunnettu dollareista hakupäivän kurssilla).
+  /** Greidaamaton (raw / ungraded). */
+  pcRawCents?: number | null;
+  pcPsa5Cents?: number | null;
+  pcPsa9Cents?: number | null;
+  pcPsa10Cents?: number | null;
 }
 
 export interface CollectionItem {

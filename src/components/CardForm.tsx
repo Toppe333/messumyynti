@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import { addCard, deleteCard, updateCard } from '../lib/ops';
 import { cardKey, nextTag } from '../lib/calc';
-import { formatIsoDate, hasMarket, marketRange, priceVsMedian, safeUrl } from '../lib/market';
+import { formatIsoDate, hasMarket, marketRange, pcPrices, priceVsMedian, safeUrl } from '../lib/market';
 import { formatEuro } from '../lib/money';
 import { centsToInput, parseEuro } from '../lib/money';
 import { CONDITIONS, type Card, type CardInput, type Condition } from '../lib/types';
@@ -186,7 +186,7 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
           </div>
         </div>
         {floorCents !== null && priceCents !== null && floorCents > priceCents && <p className="field-hint warn">Alaraja on suurempi kuin hinta-arvio.</p>}
-        {props.card && <MarketBox card={props.card} condition={d.condition} priceCents={priceCents} onUseMedian={(v) => set('price', centsToInput(v))} />}
+        {props.card && <MarketBox card={props.card} condition={d.condition} priceCents={priceCents} onUsePrice={(v) => set('price', centsToInput(v))} />}
         <div className="field">
           <label htmlFor="f-note">Muistiinpano</label>
           <textarea id="f-note" rows={6} value={d.note} onChange={(e) => set('note', e.target.value)} />
@@ -214,36 +214,79 @@ export function CardForm(props: { card?: Card; allCards: Card[]; onClose: () => 
 }
 
 /** Markkinahinta ja linkit hintapalveluihin (tuotu CSV:llä). */
-function MarketBox(props: { card: Card; condition: Condition; priceCents: number | null; onUseMedian: (cents: number) => void }) {
+/**
+ * Kortin hintatiedot: Cardmarketin tarjoukset (haarukka, mediaani, keskiarvo) ja PriceChartingin
+ * hinnat (raw, PSA 5/9/10). Ne säilyvät kortilla, vaikka hinta-arviota muokataan itse.
+ */
+function MarketBox(props: { card: Card; condition: Condition; priceCents: number | null; onUsePrice: (cents: number) => void }) {
   const c = props.card;
   const cm = safeUrl(c.cardmarketUrl);
   const pc = safeUrl(c.pricechartingUrl);
-  if (!hasMarket(c) && !cm && !pc) return null;
+  const pcRows = pcPrices(c);
+  if (!hasMarket(c) && pcRows.length === 0 && !cm && !pc) return null;
   const vs = props.priceCents !== null ? priceVsMedian(props.priceCents, c.marketMedianCents) : null;
   const otherCondition = c.marketCondition && c.marketCondition !== props.condition;
+  const useButtons = (
+    [
+      ['mediaania', c.marketMedianCents],
+      ['keskiarvoa', c.marketMeanCents],
+    ] as const
+  ).filter(([, v]) => v != null && v !== props.priceCents);
   return (
-    <section className="market-box" aria-label="Markkinahinta">
+    <section className="market-box" aria-label="Hintatiedot">
+      <span className="label">Hintatiedot</span>
       {hasMarket(c) && (
-        <>
+        <div className="market-part">
           <div className="market-head">
-            <span className="label">Markkinahinta</span>
+            <span className="market-src">Cardmarket</span>
             <span className="muted small">
               {[c.marketCondition, c.marketCount != null && `${c.marketCount} tarjousta`, formatIsoDate(c.marketDate)].filter(Boolean).join(' · ')}
             </span>
           </div>
-          <div className="market-range">{marketRange(c)}</div>
-          <div className="market-stats">
-            {c.marketMeanCents != null && <span>ka {formatEuro(c.marketMeanCents)}</span>}
-            {c.marketMedianCents != null && <span>mediaani {formatEuro(c.marketMedianCents)}</span>}
-          </div>
+          <dl className="price-table">
+            <dt>Vaihteluväli</dt>
+            <dd>{marketRange(c)}</dd>
+            {c.marketMedianCents != null && (
+              <>
+                <dt>Mediaani</dt>
+                <dd>{formatEuro(c.marketMedianCents)}</dd>
+              </>
+            )}
+            {c.marketMeanCents != null && (
+              <>
+                <dt>Keskiarvo</dt>
+                <dd>{formatEuro(c.marketMeanCents)}</dd>
+              </>
+            )}
+          </dl>
           {vs && <p className="muted small">Hinta-arviosi on {vs.text}.</p>}
           {otherCondition && <p className="field-hint warn">Markkinahinta on haettu kunnolle {c.marketCondition}, kortin kunto on nyt {props.condition}.</p>}
-          {c.marketMedianCents != null && c.marketMedianCents !== props.priceCents && (
-            <button type="button" className="btn btn-secondary btn-block" onClick={() => props.onUseMedian(c.marketMedianCents!)}>
-              Käytä mediaania hinta-arviona ({formatEuro(c.marketMedianCents)})
-            </button>
+          {useButtons.length > 0 && (
+            <div className="btn-row">
+              {useButtons.map(([word, v]) => (
+                <button key={word} type="button" className="btn btn-secondary btn-grow small-btn" onClick={() => props.onUsePrice(v!)}>
+                  Käytä {word} ({formatEuro(v!)})
+                </button>
+              ))}
+            </div>
           )}
-        </>
+        </div>
+      )}
+      {pcRows.length > 0 && (
+        <div className="market-part">
+          <div className="market-head">
+            <span className="market-src">PriceCharting</span>
+            <span className="muted small">{formatIsoDate(c.marketDate)}</span>
+          </div>
+          <dl className="price-table">
+            {pcRows.map(([label, v]) => (
+              <Fragment key={label}>
+                <dt>{label}</dt>
+                <dd>{formatEuro(v)}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </div>
       )}
       {(cm || pc) && (
         <div className="btn-row">

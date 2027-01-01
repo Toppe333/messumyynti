@@ -53,6 +53,17 @@ export function marketStats(pricesCents: number[]): MarketStats | null {
   };
 }
 
+/** PriceChartingin hinnat riveinä: [otsikko, sentit]; puuttuvat jätetään pois. */
+export function pcPrices(c: Card): [string, number][] {
+  const rows: [string, number | null | undefined][] = [
+    ['Raw', c.pcRawCents],
+    ['PSA 5', c.pcPsa5Cents],
+    ['PSA 9', c.pcPsa9Cents],
+    ['PSA 10', c.pcPsa10Cents],
+  ];
+  return rows.filter((r): r is [string, number] => r[1] != null);
+}
+
 export function hasMarket(c: Card): boolean {
   return c.marketMedianCents != null || c.marketLowCents != null;
 }

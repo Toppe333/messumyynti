@@ -1143,6 +1143,41 @@ body:has(.sheet-backdrop) .content {
   margin: 0;
 }
 
+.market-part {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.market-src {
+  font-weight: 700;
+}
+
+.price-table {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 4px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.price-table dt {
+  color: var(--muted);
+}
+
+.price-table dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}
+
+.small-btn {
+  font-size: 15px;
+  padding-inline: 8px;
+}
+
 .market-range {
   font-size: 24px;
   font-weight: 700;

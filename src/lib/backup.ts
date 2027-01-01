@@ -42,7 +42,7 @@ function cardErrors(c: Record<string, unknown>, i: number): string[] {
   if (c.tag !== undefined && !isStr(c.tag)) e.push(`${at}: oma tunniste ei ole tekstiä`);
   for (const k of ['marketCondition', 'marketDate', 'cardmarketUrl', 'pricechartingUrl'])
     if (c[k] !== undefined && !isStr(c[k])) e.push(`${at}: ${k} ei ole tekstiä`);
-  for (const k of ['marketLowCents', 'marketHighCents', 'marketMeanCents', 'marketMedianCents', 'marketCount'])
+  for (const k of ['marketLowCents', 'marketHighCents', 'marketMeanCents', 'marketMedianCents', 'marketCount', 'pcRawCents', 'pcPsa5Cents', 'pcPsa9Cents', 'pcPsa10Cents'])
     if (c[k] !== undefined && c[k] !== null && !isInt(c[k])) e.push(`${at}: ${k} ei ole kokonaisluku`);
   for (const k of ['cardmarketUrl', 'pricechartingUrl']) if (isStr(c[k]) && c[k] !== '' && !safeUrl(c[k] as string)) e.push(`${at}: ${k} ei ole https-linkki`);
   if (!(CONDITIONS as readonly unknown[]).includes(c.condition)) e.push(`${at}: tuntematon kunto`);

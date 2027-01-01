@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CardName, Sheet, useToast } from '../components/ui';
 import { countsOf, currentCounts, exportAll, importAll, type Backup, type Counts } from '../lib/backup';
-import { applyCsvImport, FIELD_LABELS, LINK_FIELDS, MARKET_FIELDS, planCollections, planCsvImport, priceChange, sortByPriceChange, type DuplicateAction, type FieldChange, type ImportPlan, type PlanRow } from '../lib/csv';
+import { applyCsvImport, FIELD_LABELS, LINK_FIELDS, MARKET_FIELDS, PC_FIELDS, planCollections, planCsvImport, priceChange, sortByPriceChange, type DuplicateAction, type FieldChange, type ImportPlan, type PlanRow } from '../lib/csv';
 import { dateStamp, saveFile } from '../lib/files';
 import { formatEuro, formatEuroSigned } from '../lib/money';
 import { formatPercent } from '../lib/calc';
-import { marketSummary, priceVsMedian } from '../lib/market';
+import { marketSummary, pcPrices, priceVsMedian } from '../lib/market';
 import { setMeta } from '../lib/ops';
 import type { Card, Collection } from '../lib/types';
 
@@ -22,7 +22,7 @@ function describe(f: PlanRow['fields']): string {
     .join(' · ');
 }
 
-const GROUPED = new Set<string>([...MARKET_FIELDS, ...LINK_FIELDS]);
+const GROUPED = new Set<string>([...MARKET_FIELDS, ...LINK_FIELDS, ...PC_FIELDS]);
 
 /** Markkinahinnan ja linkkien muutos yhtenä rivinä. */
 function MarketChange(props: { row: PlanRow }) {
@@ -30,7 +30,8 @@ function MarketChange(props: { row: PlanRow }) {
   const changed = new Set(r.changes?.map((c) => c.field));
   const marketChanged = MARKET_FIELDS.some((f) => changed.has(f));
   const linksChanged = LINK_FIELDS.some((f) => changed.has(f));
-  if (!r.existing || (!marketChanged && !linksChanged)) return null;
+  const pcChanged = PC_FIELDS.some((f) => changed.has(f));
+  if (!r.existing || (!marketChanged && !linksChanged && !pcChanged)) return null;
   const merged = { ...r.existing, ...r.fields };
   const summary = marketSummary(merged);
   const vs = priceVsMedian(merged.priceCents, merged.marketMedianCents);
@@ -43,6 +44,16 @@ function MarketChange(props: { row: PlanRow }) {
         </span>
       )}
       {marketChanged && vs && <span className="card-sub">Hinta-arviosi {formatEuro(merged.priceCents)} on {vs.text}</span>}
+      {pcChanged && (
+        <span className="card-sub">
+          PriceCharting:{' '}
+          <strong>
+            {pcPrices(merged)
+              .map(([l, v]) => `${l} ${formatEuro(v)}`)
+              .join(' · ') || 'poistetaan'}
+          </strong>
+        </span>
+      )}
       {linksChanged && <span className="card-sub">Linkit: {links.length ? links.join(', ') : 'poistetaan'}</span>}
     </>
   );

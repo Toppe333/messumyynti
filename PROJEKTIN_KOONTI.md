@@ -129,6 +129,7 @@ id;tunniste;nimi;setti;numero;kieli;kunto;hinta;alaraja;kpl;muistiinpano;markkin
 | markkina_kunto | Kunto, jolle markkinahinta haettiin. Lomake varoittaa, jos kortin kunto on myöhemmin eri. | tyhjä |
 | markkina_min, markkina_max, markkina_ka, markkina_mediaani | Tarjousten haarukka, keskiarvo ja mediaani euroina poikkeavien poiston jälkeen. Tyhjä poistaa arvon. | tyhjä |
 | markkina_otos | Montako tarjousta laskennassa oli. | tyhjä |
+| pricecharting_raw, pricecharting_psa5, pricecharting_psa9, pricecharting_psa10 | PriceChartingin greidaamaton hinta ja PSA 5/9/10 euroina (dollareista EKP:n kurssilla). Tyhjä poistaa arvon. | tyhjä |
 | markkina_pvm | Hakupäivä, 30.12.2026 tai 2026-12-30. | tyhjä |
 | cardmarket, pricecharting | Linkit kortin sivuille. Vain https://-linkit hyväksytään. | tyhjä |
 | kokoelma | Vain tuonnissa: samannimiset rivit kootaan kokoelmaksi rivien kappalemäärillä. Jos samanniminen kokoelma on jo olemassa, sitä täydennetään. | valinnainen |
@@ -161,6 +162,11 @@ Sovittu menetelmä (30.12.2026):
 4. Poikkeavat poistetaan Tukeyn säännöllä (yli 1,5 × IQR kvartiilien ulkopuolella). Alle neljästä tarjouksesta ei poisteta mitään. Laskenta on tiedostossa `src/lib/market.ts` (`marketStats`), ja sitä käytetään myös hakuun.
 5. Palautetaan haarukka, keskiarvo, mediaani, otos, kunto, päivämäärä sekä linkit Cardmarketiin ja PriceChartingiin. Tiedostossa on id ja markkinasarakkeet, ei muita sarakkeita.
 6. Jos sopivia tarjouksia ei löydy, markkinasarakkeet jätetään tyhjiksi ja syy kerrotaan käyttäjälle.
+7. Greidatut tarjoukset (kommentissa PSA/BGS/CGC/SGC/"GRAAD" ja numero) jätetään pois. Kieli rajataan englantiin `language=1`-suodattimella. Jos sivulla on "Show more results", se avataan loppuun asti.
+8. PriceChartingista (Claude in Chromessa, `#full-prices`-taulukko) haetaan Ungraded, Grade 5, Grade 9 ja PSA 10, ja ne muunnetaan euroiksi EKP:n viimeisimmällä kurssilla.
+9. Kun käyttäjä pyytää uudet hinta-arviot (1.1.2027): hinta = Cardmarketin mediaani, pyöristettynä täysiin euroihin (alle 10 € puoliin euroihin). Hinta-arviota voi muokata itse; haetut tiedot säilyvät kortilla.
+
+Kortin lomakkeen Hintatiedot-laatikko näyttää Cardmarketin vaihteluvälin, mediaanin ja keskiarvon sekä PriceChartingin Raw-, PSA 5-, PSA 9- ja PSA 10-hinnat, ja siinä on napit "Käytä mediaania" ja "Käytä keskiarvoa".
 
 ### Hintojen massapäivitys ennen messuja
 
